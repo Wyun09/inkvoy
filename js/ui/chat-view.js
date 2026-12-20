@@ -951,8 +951,8 @@ export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy,
           homeMeta?.search ? '联网' : '',
         ].filter(Boolean);
         const nibSvg =
-          `<svg class="home-nib" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">` +
-          `<path d="M12 3l6.5 8.5-4 8.5h-5l-4-8.5L12 3z"/><path d="M12 3v9"/><circle cx="12" cy="13.5" r="1.2" fill="currentColor" stroke="none"/></svg>`;
+          `<svg class="home-nib" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">` +
+          `<path d="M7.5 16.5a4.5 4.5 0 0 1 0-9c2.5 0 4.5 3 4.5 4.5s2 4.5 4.5 4.5a4.5 4.5 0 0 0 0-9c-2.5 0-4.5 3-4.5 4.5s-2 4.5-4.5 4.5z"/></svg>`;
         const starters = [
           { icon: 'fileCode', title: '代码排查', sub: '定位报错、重构与性能分析', prompt: '帮我排查这段代码的问题并给出精简重构方案：' },
           { icon: 'globe', title: '联网调研', sub: '检索最新资料并对比方案', prompt: '帮我联网调研并对比以下方案的核心差异：' },

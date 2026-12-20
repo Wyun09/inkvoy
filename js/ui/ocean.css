@@ -2787,3 +2787,143 @@ html, body {
 [data-theme="dark"] .ta-detail.is-err {
   color: #F87171;
 }
+
+/* === V1.0.5 MULTI-CARD STEPPER Q&A === */
+.qa-card {
+  border-radius: 18px !important;
+  background: var(--surface) !important;
+  backdrop-filter: none !important;
+  border: 1px solid var(--border-strong) !important;
+  box-shadow: 0 8px 28px rgba(20, 20, 18, 0.08) !important;
+  padding: 14px 15px 13px !important;
+  animation: none !important;
+}
+[data-theme="dark"] .qa-card {
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.42) !important;
+}
+.qa-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.qa-head-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-muted);
+}
+.qa-step-badge {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-muted);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.qa-progress-rail {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 12px;
+}
+.qa-progress-seg {
+  flex: 1;
+  height: 3.5px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  transition: background 200ms var(--ease-crisp), transform 180ms var(--ease-crisp);
+}
+.qa-progress-seg.is-done {
+  background: var(--ink-muted);
+}
+.qa-progress-seg.is-current {
+  background: var(--ink);
+  transform: scaleY(1.25);
+}
+.qa-viewport {
+  overflow: hidden;
+  width: 100%;
+}
+.qa-track {
+  display: flex;
+  width: 100%;
+  transition: transform 240ms var(--ease-crisp);
+  will-change: transform;
+}
+.qa-slide {
+  flex: 0 0 100%;
+  width: 100%;
+  min-width: 100%;
+  opacity: 0.35;
+  transition: opacity 200ms var(--ease-crisp);
+}
+.qa-slide.is-active {
+  opacity: 1;
+}
+.qa-slide:not(.is-active) {
+  max-height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.qa-fieldset {
+  margin: 0 !important;
+}
+.qa-fieldset legend {
+  font-size: 14.5px !important;
+  font-weight: 600 !important;
+  color: var(--ink) !important;
+  line-height: 1.45 !important;
+  margin-bottom: 10px !important;
+}
+.qa-opt {
+  background: var(--surface-2) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 11px !important;
+  padding: 10px 12px !important;
+  font-size: 13.5px !important;
+}
+.qa-opt:has(input:checked) {
+  background: var(--surface) !important;
+  border-color: var(--ink) !important;
+  box-shadow: none !important;
+}
+.qa-opt:has(input:checked) .qa-opt-check {
+  background: var(--ink) !important;
+  border-color: var(--ink) !important;
+}
+.qa-opt-check::after {
+  background: var(--surface) !important;
+}
+.qa-input {
+  border-radius: 10px !important;
+  background: var(--surface-2) !important;
+  border: 1px solid var(--border) !important;
+  color: var(--ink) !important;
+}
+.qa-actions {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  margin-top: 12px !important;
+  padding-top: 10px !important;
+  border-top: 1px solid var(--border) !important;
+}
+.qa-cancel-subtle {
+  margin-right: auto;
+  color: var(--ink-subtle) !important;
+  font-size: 12px !important;
+}
+.qa-submit-btn {
+  background: var(--send-bg) !important;
+  color: var(--send-fg) !important;
+  padding: 0 18px !important;
+  height: 34px !important;
+}
