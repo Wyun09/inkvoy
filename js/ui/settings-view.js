@@ -1,4 +1,5 @@
 import { svgIcon } from './icons.js';
+import { CURRENT_APP_VERSION, CURRENT_VERSION_CODE, getHubUrl, setHubUrl, getCachedHubData, clearDismissedAnnouncements } from '../hub.js';
 import { parseMcpInput } from '../extension-input.js';
 
 const PRESETS = [
@@ -140,6 +141,12 @@ export function createSettingsView(container, {
             <button type="button" class="s-menu-item" data-snav="system">
               <span class="s-menu-ic">${svgIcon('shield', 'ic')}</span>
               <span class="s-menu-title">系统权限与数据</span>
+              <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
+            </button>
+            <button type="button" class="s-menu-item" data-snav="hub">
+              <span class="s-menu-ic">${svgIcon('globe', 'ic')}</span>
+              <span class="s-menu-title">官网与公告</span>
+              <span class="s-menu-val" id="s-home-hub-val">v${CURRENT_APP_VERSION}</span>
               <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
             </button>
           </div>
@@ -736,6 +743,48 @@ export function createSettingsView(container, {
             </div>
           </div>
         </div>
+
+        <!-- LEVEL 2: SUB-PAGE 12 — 官网与公告 -->
+        <div class="s-view" data-sview="hub">
+          ${subHead('官网与公告')}
+          <div class="s-sec-title">官网联动服务器</div>
+          <div class="s-group s-form-card">
+            <div class="s-row">
+              <div class="s-row-info">
+                <div class="s-row-title">官网地址</div>
+                <div class="s-row-sub">客户端将自动拉取官网公告与最新版 APK 下载链接</div>
+              </div>
+              <span class="s-ext-pill muted" id="s-hub-status">待同步</span>
+            </div>
+            <div class="s-field-row">
+              <input type="url" class="s-input" id="s-hub-url" placeholder="http://59.110.5.166">
+            </div>
+            <div class="s-ac-actions">
+              <button type="button" class="s-pill primary" id="s-hub-sync">保存并同步</button>
+              <button type="button" class="s-pill" id="s-hub-open-site">访问官网</button>
+            </div>
+          </div>
+
+          <div class="s-sec-title">版本检查与直链下载</div>
+          <div class="s-group s-form-card">
+            <div class="s-row">
+              <div class="s-row-info">
+                <div class="s-row-title" id="s-hub-ver-title">当前版本 v${CURRENT_APP_VERSION}</div>
+                <div class="s-row-sub" id="s-hub-ver-sub">点击同步检查官网最新 APK 安装包</div>
+              </div>
+              <span class="s-ext-pill" id="s-hub-ver-pill">v${CURRENT_APP_VERSION}</span>
+            </div>
+            <div class="s-ac-actions">
+              <button type="button" class="s-pill primary" id="s-hub-download-apk">直接下载 APK</button>
+              <button type="button" class="s-pill" id="s-hub-restore-ann">恢复已关闭公告</button>
+            </div>
+          </div>
+
+          <div class="s-sec-head-row">
+            <span class="s-sec-title">官网公告列表</span>
+          </div>
+          <div class="s-group s-ext-cards" id="s-hub-ann-list"></div>
+        </div>
       </div>
     </div>
   `;
@@ -763,6 +812,7 @@ export function createSettingsView(container, {
       void refreshChanges();
     }
     if (target === 'display') syncThemeSeg();
+    if (target === 'hub') renderHubView(getCachedHubData());
   }
 
   qa('[data-snav]').forEach(btn => btn.addEventListener('click', () => openView(btn.dataset.snav)));
@@ -1698,6 +1748,89 @@ export function createSettingsView(container, {
   renderSearchConfig();
   renderMemory();
   syncAutoPip();
+
+
+  // === Official Website Hub & Announcements ===
+  function renderHubView(data) {
+    const urlInput = q('#s-hub-url');
+    if (urlInput && !urlInput.value) urlInput.value = getHubUrl();
+    const statusPill = q('#s-hub-status');
+    const verTitle = q('#s-hub-ver-title');
+    const verSub = q('#s-hub-ver-sub');
+    const verPill = q('#s-hub-ver-pill');
+    const homeVal = q('#s-home-hub-val');
+    const listEl = q('#s-hub-ann-list');
+    if (statusPill) {
+      if (!data) { statusPill.textContent = '未同步'; statusPill.className = 's-ext-pill muted'; }
+      else if (data.ok) { statusPill.textContent = '已联动'; statusPill.className = 's-ext-pill ok'; }
+      else { statusPill.textContent = '连接失败'; statusPill.className = 's-ext-pill warn'; }
+    }
+    const lv = data && data.latestVersion;
+    if (verTitle && verSub && verPill) {
+      if (lv && lv.version) {
+        if (data.hasUpdate) {
+          verTitle.textContent = `发现新版本 v${lv.version}（当前 v${CURRENT_APP_VERSION}）`;
+          verSub.textContent = lv.notes || (lv.changelog || []).slice(0, 2).join(' · ') || '点击下方直接下载新版 APK';
+          verPill.textContent = `新版 v${lv.version}`;
+          verPill.className = 's-ext-pill ok';
+          if (homeVal) homeVal.textContent = `有新版 v${lv.version}`;
+        } else {
+          verTitle.textContent = `已是最新版本 v${CURRENT_APP_VERSION}`;
+          verSub.textContent = lv.releasedAt ? `官网最新构建日期：${lv.releasedAt}` : '当前客户端与官网最新版本一致';
+          verPill.textContent = '最新';
+          verPill.className = 's-ext-pill ok';
+          if (homeVal) homeVal.textContent = `v${CURRENT_APP_VERSION}`;
+        }
+      } else {
+        verTitle.textContent = `当前版本 v${CURRENT_APP_VERSION}`;
+        verSub.textContent = (data && data.error) ? `同步失败：${data.error}` : '点击“保存并同步”拉取官网最新版本与公告';
+        verPill.textContent = `v${CURRENT_APP_VERSION}`;
+        verPill.className = 's-ext-pill muted';
+      }
+    }
+    if (listEl) {
+      const anns = (data && Array.isArray(data.announcements)) ? data.announcements : [];
+      if (!anns.length) {
+        listEl.innerHTML = `<div class="s-empty-hint">${data && !data.ok ? '暂未连接到官网，请检查服务器地址或网络' : '暂无官网公告'}</div>`;
+      } else {
+        listEl.innerHTML = anns.map(a => `
+          <div class="s-ext-card">
+            <div class="s-ext-head">
+              <span class="s-ext-pill ${a.pinned ? 'ok' : ''}">${escapeHtml(a.tag || '公告')}</span>
+              <strong class="s-ext-name">${escapeHtml(a.title || '未命名公告')}</strong>
+              <span class="s-mem-date">${escapeHtml(a.date || '')}</span>
+            </div>
+            <div class="s-mem-text">${escapeHtml(a.content || '')}</div>
+          </div>`).join('');
+      }
+    }
+  }
+
+  q('#s-hub-sync')?.addEventListener('click', async () => {
+    const raw = q('#s-hub-url')?.value || '';
+    setHubUrl(raw);
+    const pill = q('#s-hub-status');
+    if (pill) { pill.textContent = '同步中…'; pill.className = 's-ext-pill muted'; }
+    const res = window.inkvoyHubSync ? await window.inkvoyHubSync({ url: raw }) : null;
+    renderHubView(res);
+    toast(res && res.ok ? '已从官网同步公告与版本信息' : `同步失败：${res?.error || '无法连接'}`);
+  });
+  q('#s-hub-open-site')?.addEventListener('click', () => {
+    const u = setHubUrl(q('#s-hub-url')?.value || getHubUrl());
+    uiAction('open-url', { url: u });
+  });
+  q('#s-hub-download-apk')?.addEventListener('click', () => {
+    const cached = getCachedHubData();
+    const apkUrl = cached?.latestVersion?.apkUrl || `${getHubUrl()}/downloads/inkvoy-latest.apk`;
+    uiAction('open-url', { url: apkUrl });
+  });
+  q('#s-hub-restore-ann')?.addEventListener('click', () => {
+    clearDismissedAnnouncements();
+    if (window.inkvoyHubSync) void window.inkvoyHubSync();
+    toast('已恢复所有公告提示');
+  });
+  window.addEventListener('inkvoy-hub-updated', (e) => renderHubView(e.detail));
+  renderHubView(getCachedHubData());
 
   return {
     refreshAll() {

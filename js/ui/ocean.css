@@ -4952,84 +4952,288 @@ html:not([data-theme="dark"]) .notice-bar.is-error {
   color: var(--ink-muted);
 }
 
-/* === Desktop-Style Landscape Adaptive Layout (Tablet / Landscape Phone / Desktop) === */
+/* === Official Website Hub Announcement Banner & Modal === */
+.hub-ann-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 14px 2px;
+  padding: 8px 10px 8px 12px;
+  border-radius: 14px;
+  background: #F3F5F8;
+  color: var(--ink);
+  flex-shrink: 0;
+  animation: hubSlideIn 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+[data-theme="dark"] .hub-ann-bar { background: #1A1D24; }
+.hub-ann-bar[hidden] { display: none !important; }
+@keyframes hubSlideIn {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.hub-ann-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #2563EB;
+  color: #FFFFFF;
+  font-size: 11px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.hub-ann-title {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0;
+}
+.hub-ann-close {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: var(--ink-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.hub-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 999;
+  background: rgba(15, 23, 42, 0.42);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.hub-modal-card {
+  width: 100%;
+  max-width: 420px;
+  background: #FFFFFF;
+  color: var(--ink);
+  border-radius: 22px;
+  padding: 20px;
+  box-shadow: 0 20px 60px rgba(15, 23, 42, 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+[data-theme="dark"] .hub-modal-card { background: #16181F; }
+.hub-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.hub-modal-date { font-size: 12px; color: var(--ink-muted); }
+.hub-modal-title { margin: 0; font-size: 17px; font-weight: 600; line-height: 1.35; }
+.hub-modal-body { font-size: 14px; line-height: 1.65; color: var(--ink-secondary); max-height: 52vh; overflow-y: auto; }
+.hub-modal-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px; }
+
+/* === Desktop-Style Landscape Adaptive Layout (Fixed & Responsive) === */
 @media (min-width: 720px) and (orientation: landscape), (min-width: 900px) {
-  body {
+  body:not(.is-pip) {
     display: flex !important;
     flex-direction: row !important;
-    overflow: hidden;
+    align-items: stretch !important;
+    overflow: hidden !important;
   }
-  .side-rail {
+  body:not(.is-pip) .side-rail {
     position: relative !important;
+    inset: auto !important;
+    flex: 0 0 228px !important;
+    width: 228px !important;
+    min-width: 228px !important;
+    height: 100% !important;
     transform: none !important;
     opacity: 1 !important;
     pointer-events: auto !important;
-    width: 268px !important;
-    min-width: 268px !important;
-    height: 100dvh !important;
-    background: #FFFFFF !important;
+    background: #F7F9FC !important;
     box-shadow: none !important;
     border: none !important;
-    z-index: 10 !important;
-    padding-top: max(12px, env(safe-area-inset-top, 0px)) !important;
-    padding-bottom: max(12px, env(safe-area-inset-bottom, 0px)) !important;
+    z-index: 5 !important;
+    padding: max(10px, env(safe-area-inset-top, 0px)) 10px max(10px, env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px)) !important;
+    transition: width 0.24s cubic-bezier(0.22, 1, 0.36, 1), flex-basis 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease, padding 0.2s ease !important;
   }
-  [data-theme="dark"] .side-rail {
+  [data-theme="dark"] body:not(.is-pip) .side-rail {
     background: #14161B !important;
   }
-  #app.app-shell {
-    flex: 1 !important;
+  body.desktop-rail-collapsed .side-rail {
+    flex: 0 0 0px !important;
+    width: 0px !important;
+    min-width: 0px !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+    opacity: 0 !important;
+    overflow: hidden !important;
+    pointer-events: none !important;
+  }
+  body:not(.is-pip) #app.app-shell {
+    flex: 1 1 0% !important;
     min-width: 0 !important;
     width: auto !important;
+    height: 100% !important;
     transform: none !important;
     border-radius: 0 !important;
     box-shadow: none !important;
+    opacity: 1 !important;
+    overflow: hidden !important;
   }
   body.sidebar-open #app.app-shell {
     transform: none !important;
     border-radius: 0 !important;
   }
-  #btn-sessions, .shell-dismiss {
-    display: none !important;
+  .shell-dismiss { display: none !important; }
+  /* CRITICAL: Never shift .bottom-nav off-screen; keep it cleanly centered inside #app */
+  .bottom-nav {
+    position: relative !important;
+    left: auto !important;
+    right: auto !important;
+    margin: 2px auto max(6px, env(safe-area-inset-bottom, 0px)) !important;
+    flex-shrink: 0 !important;
+    z-index: 20 !important;
   }
   .chat-thread {
     max-width: 820px;
     width: 100%;
     margin: 0 auto;
-    padding: 18px 28px 28px;
+    padding: 12px 24px 20px;
   }
   .composer-wrap {
     max-width: 820px;
     width: 100%;
     margin: 0 auto;
-    padding-left: 24px;
-    padding-right: 24px;
+    padding: 4px 20px 4px !important;
   }
-  .bottom-nav {
-    left: calc(268px + (100vw - 268px) / 2) !important;
+}
+
+/* Wider tablets / desktop (>= 960px): wider sidebar & 2-column Settings split view */
+@media (min-width: 960px) {
+  body:not(.is-pip) .side-rail {
+    flex: 0 0 264px !important;
+    width: 264px !important;
+    min-width: 264px !important;
   }
-  /* Desktop Split-View for Settings */
   #page-settings .s-body {
-    display: grid;
-    grid-template-columns: 270px minmax(0, 1fr);
-    gap: 18px;
-    max-width: 1080px;
-    margin: 0 auto;
-    width: 100%;
-    align-items: start;
-    padding: 16px 24px calc(92px + env(safe-area-inset-bottom, 0px));
+    display: grid !important;
+    grid-template-columns: 256px minmax(0, 1fr) !important;
+    gap: 18px !important;
+    max-width: 1060px !important;
+    width: 100% !important;
+    margin: 0 auto !important;
+    align-items: start !important;
+    padding: 14px 22px 80px !important;
   }
   #page-settings .s-view[data-sview="home"] {
     display: flex !important;
-    grid-column: 1;
+    grid-column: 1 !important;
     position: sticky;
     top: 8px;
   }
   #page-settings .s-view:not([data-sview="home"]).active {
     display: flex !important;
-    grid-column: 2;
+    grid-column: 2 !important;
   }
   #page-settings .s-back-btn {
     display: none !important;
+  }
+}
+
+/* Short-height landscape phones (e.g. 800x360): compress vertical chrome so chat & settings have ample room */
+@media (orientation: landscape) and (max-height: 520px) {
+  .topbar {
+    min-height: 40px !important;
+    padding-top: max(4px, env(safe-area-inset-top, 0px)) !important;
+    padding-bottom: 4px !important;
+  }
+  .hub-ann-bar { margin: 2px 14px; padding: 5px 10px; font-size: 12px; }
+  .composer-box.is-rich { padding: 6px 10px 6px !important; border-radius: 18px !important; }
+  .composer-input { min-height: 24px !important; max-height: 72px !important; font-size: 13.5px !important; }
+  .composer-bar-foot { margin-top: 4px !important; }
+  .bottom-nav { padding: 2px !important; margin: 2px auto 4px !important; }
+  .bottom-nav .nav-item { padding: 4px 10px !important; font-size: 11.5px !important; }
+  #page-settings .s-body { padding: 8px 14px 28px !important; }
+}
+
+/* === Android PiP Mode: Clean Live-Monitor View (Readable at Small Ratios) === */
+body.is-pip {
+  display: block !important;
+  font-size: 12px !important;
+}
+body.is-pip .side-rail,
+body.is-pip .bottom-nav,
+body.is-pip .composer-wrap,
+body.is-pip .qa-pager-bar,
+body.is-pip .hub-ann-bar,
+body.is-pip .top-left,
+body.is-pip .top-right {
+  display: none !important;
+}
+body.is-pip #app.app-shell {
+  width: 100% !important;
+  height: 100% !important;
+  transform: none !important;
+  border-radius: 0 !important;
+}
+body.is-pip .topbar {
+  min-height: 28px !important;
+  padding: 4px 10px !important;
+}
+body.is-pip #top-title {
+  font-size: 11.5px !important;
+}
+body.is-pip .chat-thread {
+  padding: 6px 8px 10px !important;
+  gap: 8px !important;
+}
+body.is-pip .msg,
+body.is-pip .user-bubble,
+body.is-pip .assistant-prose {
+  font-size: 11.5px !important;
+  line-height: 1.45 !important;
+}
+
+/* === Freeform / Split-Screen Compact Mini-Window Mode === */
+@media (max-width: 350px), (max-height: 460px) {
+  body:not(.is-pip) .topbar {
+    min-height: 38px !important;
+    padding: 4px 8px !important;
+  }
+  body:not(.is-pip) .icon-btn {
+    width: 30px !important;
+    height: 30px !important;
+  }
+  body:not(.is-pip) .chat-thread {
+    padding: 8px 10px 12px !important;
+  }
+  body:not(.is-pip) .composer-wrap {
+    padding: 4px 8px 4px !important;
+  }
+  body:not(.is-pip) .composer-box.is-rich {
+    padding: 6px 8px !important;
+    border-radius: 16px !important;
+  }
+  body:not(.is-pip) .composer-input {
+    font-size: 13px !important;
+    min-height: 24px !important;
+  }
+  body:not(.is-pip) .bottom-nav {
+    padding: 2px !important;
+    margin: 2px auto 4px !important;
+  }
+  body:not(.is-pip) .bottom-nav .nav-item {
+    padding: 4px 8px !important;
+    font-size: 11px !important;
+  }
+  body:not(.is-pip) #page-settings .s-body {
+    padding: 8px 10px 32px !important;
   }
 }

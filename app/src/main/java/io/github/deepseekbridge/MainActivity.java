@@ -266,6 +266,7 @@ public final class MainActivity extends Activity {
         if(action.equals("auto-pip")){getSharedPreferences("studio-display",MODE_PRIVATE).edit().putBoolean("autoPip",argument.optBoolean("enabled",false)).apply();return;}
         if(action.equals("enter-pip")){enterMiniWindow();return;}
         if(action.equals("open-shizuku")){try{Intent si=getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api");if(si!=null)startActivity(si);else startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://shizuku.rikka.app/")));}catch(Exception e){service.runtime.toast("请安装 Shizuku 应用");}return;}
+        if(action.equals("open-url")){String rawUrl=argument.optString("url","").trim();if(!rawUrl.isEmpty()){try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(rawUrl)));}catch(Exception e){service.runtime.toast("无法打开链接");}}return;}
         if(action.equals("import-image")){importProject=argument.optString("project");Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);try{startActivityForResult(picker,21);}catch(ActivityNotFoundException e){service.runtime.toast("系统图片选择器不可用");}return;}
         if(action.equals("onboarding-finish")){getSharedPreferences("studio-first-use",MODE_PRIVATE).edit().putBoolean("done",true).apply();return;}
         if(action.equals("onboarding-step")){int step=argument.optInt("step");if(step>=0&&step<4)getSharedPreferences("studio-first-use",MODE_PRIVATE).edit().putInt("step",step).apply();return;}
@@ -424,11 +425,25 @@ public final class MainActivity extends Activity {
         super.onDestroy();
     }
 
+    private void syncWindowModeToWeb(boolean isPip, boolean isMulti) {
+        if (root == null) return;
+        root.post(() -> {
+            if (!available()) return;
+            String js = "if(document.body){document.body.classList.toggle('is-pip'," + (isPip ? "true" : "false")
+                    + ");document.body.classList.toggle('is-mini-window'," + ((isMulti && !isPip) ? "true" : "false")
+                    + ");}window.dispatchEvent(new Event('resize'));";
+            service.runtime.engine.evaluateJavascript(js, null);
+            applyBrowserLayout();
+        });
+    }
+
     private void enterMiniWindow() {
         if (Build.VERSION.SDK_INT >= 26) {
             try {
+                boolean isLandscape = getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+                android.util.Rational ratio = isLandscape ? new android.util.Rational(16, 10) : new android.util.Rational(3, 4);
                 android.app.PictureInPictureParams params = new android.app.PictureInPictureParams.Builder()
-                        .setAspectRatio(new android.util.Rational(9, 16))
+                        .setAspectRatio(ratio)
                         .build();
                 enterPictureInPictureMode(params);
             } catch (Exception e) {
@@ -437,6 +452,20 @@ public final class MainActivity extends Activity {
         } else if (available()) {
             service.runtime.toast("画中画小窗需要 Android 8.0 及以上");
         }
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode, android.content.res.Configuration newConfig) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
+        boolean isMulti = Build.VERSION.SDK_INT >= 24 && isInMultiWindowMode();
+        syncWindowModeToWeb(isInPictureInPictureMode, isMulti);
+    }
+
+    @Override
+    public void onMultiWindowModeChanged(boolean isInMultiWindowMode, android.content.res.Configuration newConfig) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig);
+        boolean isPip = Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode();
+        syncWindowModeToWeb(isPip, isInMultiWindowMode);
     }
 
     @Override

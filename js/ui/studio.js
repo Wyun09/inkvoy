@@ -12,6 +12,7 @@ import { createQuestionView } from './questions.js';
 import { createFileManager } from './file-manager.js';
 import { createSettingsView } from './settings-view.js';
 import { initOceanBackground } from './ocean-bg.js';
+import { syncHub, getActiveAnnouncement, dismissAnnouncement, getCachedHubData, getHubUrl } from '../hub.js';
 
 export function initStudio({ client, native, providers, agentTools, extensions, memory }) {
   const root = document.getElementById('app');
@@ -88,6 +89,11 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
 
     <main class="pages">
       <section class="page active" id="page-chat">
+        <div class="hub-ann-bar" id="hub-ann-bar" hidden>
+          <span class="hub-ann-badge" id="hub-ann-badge">公告</span>
+          <button type="button" class="hub-ann-title" id="hub-ann-open"></button>
+          <button type="button" class="hub-ann-close" id="hub-ann-dismiss" aria-label="关闭公告">${svgIcon('x', 'ic xs')}</button>
+        </div>
         <div class="qa-pager-bar" id="qa-pager" hidden>
           <div class="qa-pager">
             <button type="button" class="pager-btn" id="pager-prev" aria-label="上一页">${svgIcon('chevronUp', 'ic sm')}</button>
@@ -597,7 +603,93 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
 
   // Event bindings
   root.querySelectorAll('[data-nav]').forEach((b) => b.addEventListener('click', () => navigate(b.dataset.nav)));
-  $('btn-sessions').addEventListener('click', () => { document.body.classList.toggle('sidebar-open'); syncNativeSurface(); });
+  const wideMq = window.matchMedia('(min-width: 720px) and (orientation: landscape), (min-width: 900px)');
+  $('btn-sessions').addEventListener('click', () => {
+    if (wideMq.matches) {
+      document.body.classList.toggle('desktop-rail-collapsed');
+    } else {
+      document.body.classList.toggle('sidebar-open');
+    }
+    syncNativeSurface();
+  });
+  window.addEventListener('resize', () => {
+    if (wideMq.matches && document.body.classList.contains('sidebar-open')) {
+      document.body.classList.remove('sidebar-open');
+    }
+  });
+
+  // Official Website Announcement Banner & Update Sync
+  let currentHubAnnouncement = null;
+  function renderHubBanner(data) {
+    const bar = $('hub-ann-bar');
+    if (!bar) return;
+    if (!data) { bar.hidden = true; return; }
+    if (data.hasUpdate && data.latestVersion && data.latestVersion.version) {
+      const updId = 'update-' + data.latestVersion.version;
+      const updAnn = {
+        id: updId,
+        tag: '新版本',
+        title: `发现新版本 v${data.latestVersion.version}，点击直接下载 APK`,
+        content: data.latestVersion.notes || (data.latestVersion.changelog || []).join('\n') || '官网已发布新版本安装包，建议更新体验。',
+        date: data.latestVersion.releasedAt || '',
+        actionLabel: '立即下载 APK',
+        actionUrl: data.latestVersion.apkUrl || `${getHubUrl()}/downloads/inkvoy-latest.apk`,
+      };
+      const activeAnn = getActiveAnnouncement([updAnn, ...(data.announcements || [])]);
+      currentHubAnnouncement = activeAnn;
+    } else {
+      currentHubAnnouncement = getActiveAnnouncement(data.announcements || []);
+    }
+    if (!currentHubAnnouncement) { bar.hidden = true; return; }
+    $('hub-ann-badge').textContent = currentHubAnnouncement.tag || '公告';
+    $('hub-ann-open').textContent = currentHubAnnouncement.title || '查看官网公告';
+    bar.hidden = false;
+  }
+
+  function showHubAnnouncementDetail(ann) {
+    if (!ann) return;
+    const old = document.getElementById('hub-ann-modal');
+    if (old) old.remove();
+    const modal = document.createElement('div');
+    modal.id = 'hub-ann-modal';
+    modal.className = 'hub-modal-backdrop';
+    modal.innerHTML = `
+      <div class="hub-modal-card" role="dialog" aria-modal="true">
+        <div class="hub-modal-head">
+          <span class="hub-ann-badge">${escapeHtml(ann.tag || '官网公告')}</span>
+          <span class="hub-modal-date">${escapeHtml(ann.date || '')}</span>
+        </div>
+        <h3 class="hub-modal-title">${escapeHtml(ann.title || '公告详情')}</h3>
+        <div class="hub-modal-body">${escapeHtml(ann.content || '').replace(/\n/g, '<br>')}</div>
+        <div class="hub-modal-actions">
+          ${ann.actionUrl ? `<button type="button" class="s-pill primary" id="hub-modal-act">${escapeHtml(ann.actionLabel || '打开链接')}</button>` : ''}
+          <button type="button" class="s-pill" id="hub-modal-close">我知道了</button>
+        </div>
+      </div>`;
+    document.body.appendChild(modal);
+    modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
+    modal.querySelector('#hub-modal-close')?.addEventListener('click', () => modal.remove());
+    modal.querySelector('#hub-modal-act')?.addEventListener('click', () => {
+      if (ann.actionUrl) uiAction('open-url', { url: ann.actionUrl });
+      modal.remove();
+    });
+  }
+
+  $('hub-ann-open')?.addEventListener('click', () => showHubAnnouncementDetail(currentHubAnnouncement));
+  $('hub-ann-dismiss')?.addEventListener('click', () => {
+    if (currentHubAnnouncement?.id) dismissAnnouncement(currentHubAnnouncement.id);
+    $('hub-ann-bar').hidden = true;
+  });
+
+  window.inkvoyHubSync = async (opts) => {
+    const res = await syncHub(opts);
+    renderHubBanner(res.ok ? res : getCachedHubData());
+    window.dispatchEvent(new CustomEvent('inkvoy-hub-updated', { detail: res }));
+    return res;
+  };
+  const cachedHub = getCachedHubData();
+  if (cachedHub) renderHubBanner(cachedHub);
+  setTimeout(() => { void window.inkvoyHubSync(); }, 1500);
   $('shell-dismiss').addEventListener('click', () => { document.body.classList.remove('sidebar-open'); syncNativeSurface(); });
   $('btn-drawer-new').addEventListener('click', () => { client.create(); document.body.classList.remove('sidebar-open'); navigate('chat'); });
   $('btn-new-chat').addEventListener('click', () => { client.create(); navigate('chat'); });
