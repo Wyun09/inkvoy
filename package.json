@@ -1,0 +1,20 @@
+{
+  "name": "inkvoy",
+  "version": "1.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:assets": "node scripts/build-assets.mjs",
+    "test": "node --test --test-concurrency=3 test/core-*.test.mjs test/client.test.mjs test/providers.test.mjs test/refactor-verify.test.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/client": "2.3.1",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
+    "ajv": "8.20.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  },
+  "license": "GPL-3.0-only"
+}

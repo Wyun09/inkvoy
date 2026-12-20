@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Cross-platform Android APK builder for Inkvoy 6.0 (Linux / macOS / GitHub Actions).
+# Builds the lightweight host-direct APK without requiring the 586 MB offline Debian image.
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR"
+
+VERSION="$(node -p "require('./package.json').version")"
+BUILD_DIR="${BUILD_DIR:-$ROOT_DIR/build}"
+OUT_DIR="${OUT_DIR:-$ROOT_DIR/dist}"
+SIGN_DIR="${SIGN_DIR:-$BUILD_DIR/signing}"
+
+SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+if [[ -z "$SDK_ROOT" ]]; then
+  for candidate in "/opt/android-sdk" "/usr/local/lib/android/sdk" "$HOME/Android/Sdk" "$HOME/Library/Android/sdk" "/usr/lib/android-sdk"; do
+    if [[ -d "$candidate" ]]; then SDK_ROOT="$candidate"; break; fi
+  done
+fi
+if [[ -z "$SDK_ROOT" || ! -d "$SDK_ROOT" ]]; then
+  echo "Error: ANDROID_HOME / Android SDK not found." >&2
+  exit 1
+fi
+
+BUILD_TOOLS="$(ls -d "$SDK_ROOT"/build-tools/* 2>/dev/null | sort -V | tail -n 1)"
+PLATFORM_DIR="$(ls -d "$SDK_ROOT"/platforms/android-* 2>/dev/null | sort -V | tail -n 1)"
+ANDROID_JAR="$PLATFORM_DIR/android.jar"
+
+if [[ -z "$BUILD_TOOLS" || ! -f "$ANDROID_JAR" ]]; then
+  echo "Error: Android build-tools or android.jar missing under $SDK_ROOT" >&2
+  exit 1
+fi
+
+echo "==> Building Inkvoy v${VERSION} (Host-Direct Lite APK)"
+echo "    SDK: $SDK_ROOT"
+echo "    Build-Tools: $BUILD_TOOLS"
+echo "    Platform: $ANDROID_JAR"
+
+# 1. Build slim JS/CSS assets
+if [[ -d node_modules/esbuild ]]; then npm run build:assets; else echo "==> Using prebuilt app/src/main/assets (no node_modules needed)"; fi
+
+# 2. Prepare clean build workspace
+rm -rf "$BUILD_DIR/classes" "$BUILD_DIR/dex" "$BUILD_DIR/assets" "$BUILD_DIR/native-pkg"
+mkdir -p "$BUILD_DIR/classes" "$BUILD_DIR/dex" "$BUILD_DIR/assets" "$OUT_DIR" "$SIGN_DIR"
+
+# Copy assets (excluding any giant offline debian tarball)
+cp -a app/src/main/assets/. "$BUILD_DIR/assets/"
+rm -f "$BUILD_DIR/assets/runtime/debian-arm64.tar.gz"
+
+# 3. Compile & link Android resources
+"$BUILD_TOOLS/aapt2" compile --dir app/src/main/res -o "$BUILD_DIR/resources.zip"
+"$BUILD_TOOLS/aapt2" link \
+  -o "$BUILD_DIR/resources.apk" \
+  -I "$ANDROID_JAR" \
+  --manifest app/src/main/AndroidManifest.xml \
+  -A "$BUILD_DIR/assets" \
+  "$BUILD_DIR/resources.zip"
+
+python3 scripts/normalize-apk-paths.py "$BUILD_DIR/resources.apk" --build-root "$BUILD_DIR"
+
+# 4. Compile Java sources -> DEX
+mapfile -t JAVA_SOURCES < <(find app/src/main/java -name '*.java' | sort)
+javac --release 8 -encoding UTF-8 -classpath "$ANDROID_JAR" -d "$BUILD_DIR/classes" "${JAVA_SOURCES[@]}"
+
+mapfile -t CLASS_FILES < <(find "$BUILD_DIR/classes" -name '*.class' | sort)
+"$BUILD_TOOLS/d8" --min-api 26 --lib "$ANDROID_JAR" --output "$BUILD_DIR/dex" "${CLASS_FILES[@]}"
+
+# 5. Assemble unsigned APK (resources + DEX + native jniLibs)
+cp -f "$BUILD_DIR/resources.apk" "$BUILD_DIR/unsigned.apk"
+python3 - "$BUILD_DIR/unsigned.apk" "$BUILD_DIR/dex" "app/src/main/jniLibs" << 'PYPACK'
+import sys, zipfile
+from pathlib import Path
+apk_path, dex_dir, jni_dir = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
+with zipfile.ZipFile(apk_path, "a", compression=zipfile.ZIP_DEFLATED) as zf:
+    for df in sorted(dex_dir.glob("classes*.dex")):
+        zf.write(df, arcname=df.name)
+    if jni_dir.is_dir():
+        for sf in sorted(jni_dir.rglob("*.so")):
+            zf.write(sf, arcname=f"lib/{sf.relative_to(jni_dir)}", compress_type=zipfile.ZIP_STORED)
+PYPACK
+
+# 6. Zipalign
+"$BUILD_TOOLS/zipalign" -f -p 4 "$BUILD_DIR/unsigned.apk" "$BUILD_DIR/aligned.apk"
+
+# 7. Sign APK (uses env KEYSTORE_PATH/KEYSTORE_PASS/KEY_ALIAS if provided, else generates local keystore)
+KEYSTORE="${KEYSTORE_PATH:-$SIGN_DIR/inkvoy-release.jks}"
+KEY_PASS="${KEYSTORE_PASS:-inkvoy-build-pass}"
+KEY_ALIAS="${KEY_ALIAS:-inkvoy}"
+
+if [[ ! -f "$KEYSTORE" ]]; then
+  keytool -genkeypair \
+    -keystore "$KEYSTORE" \
+    -alias "$KEY_ALIAS" \
+    -storepass "$KEY_PASS" \
+    -keypass "$KEY_PASS" \
+    -keyalg RSA -keysize 3072 -validity 3650 \
+    -dname "CN=Inkvoy Build, O=Inkvoy, C=CN"
+fi
+
+APK_OUT="$OUT_DIR/inkvoy-${VERSION}-lite.apk"
+"$BUILD_TOOLS/apksigner" sign \
+  --ks "$KEYSTORE" \
+  --ks-key-alias "$KEY_ALIAS" \
+  --ks-pass "pass:$KEY_PASS" \
+  --key-pass "pass:$KEY_PASS" \
+  --out "$APK_OUT" \
+  "$BUILD_DIR/aligned.apk"
+
+"$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK_OUT"
+ls -lh "$APK_OUT"
+echo "==> Done: $APK_OUT"
+
+if [[ -d "/storage/emulated/0/Download" ]]; then
+  cp -f "$OUT_DIR"/*.apk "/storage/emulated/0/Download/inkvoy-v1.0.1.apk" 2>/dev/null || true
+  echo "==> Copied to /storage/emulated/0/Download/inkvoy-v1.0.1.apk"
+fi

@@ -1,0 +1,119 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { createClient } from '../js/client.js';
+import { createAgentTools } from '../js/agent-tools.js';
+import { highlightCode } from '../js/ui/syntax.js';
+import { extractLinks, extractArtifacts, renderMarkdown } from '../js/ui/chat-view.js';
+
+test('stop() immediately unlocks chat during a hanging tool and allows sending a new message right away', async () => {
+  let nativeCancelCalled = false;
+  let step = 0;
+  const client = createClient({
+    request: async () => {
+      step++;
+      if (step === 1) {
+        return {
+          choices: [{
+            finish_reason: 'tool_calls',
+            message: {
+              role: 'assistant',
+              content: '',
+              tool_calls: [{ id: 'tc-hang-1', type: 'function', function: { name: 'terminal', arguments: JSON.stringify({ command: 'sleep 999' }) } }],
+            },
+          }],
+        };
+      }
+      return {
+        choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: '已继续处理新消息' } }],
+      };
+    },
+    cancel: () => {},
+    native: async (op) => {
+      if (op === 'project.ensure') return true;
+      if (op === 'command.cancel') { nativeCancelCalled = true; return { cancelled: true }; }
+      if (op === 'tool.execute') {
+        // Simulate a tool that never returns on its own
+        return new Promise(() => {});
+      }
+      return {};
+    },
+  });
+
+  // Start first message (triggers hanging tool)
+  const runPromise = client.send('运行一个耗时很长的命令');
+  // Wait briefly for tool execution to start
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(client.current().status, 'tools');
+
+  // Stop immediately!
+  const t0 = Date.now();
+  await client.stop();
+  const elapsed = Date.now() - t0;
+
+  assert.ok(elapsed < 100, `stop() should unlock immediately, took ${elapsed}ms`);
+  assert.equal(client.snapshot().active, null);
+  assert.equal(client.current().status, 'cancelled');
+  assert.equal(nativeCancelCalled, true);
+
+  // Immediately send a follow-up message without waiting for the hanging tool!
+  await client.send('换个方案，直接总结一下');
+  assert.equal(client.current().status, 'completed');
+  const lastMsg = client.current().messages.at(-1);
+  assert.equal(lastMsg.content, '已继续处理新消息');
+  await runPromise.catch(() => {});
+});
+
+test('ask_user interactive Q&A triggers callback and resolves with user answers', async () => {
+  let shownQuestion = null;
+  const tools = createAgentTools({
+    search: { run: async () => ({}), cancel: () => false },
+    onQuestion: (q) => { shownQuestion = q; },
+  });
+
+  const pending = tools.run('q-1', 'ask_user', {
+    questions: [{ question: '选择构建模式？', options: ['Release', 'Debug'], multiSelect: false }],
+  });
+  assert.ok(shownQuestion && shownQuestion.id === 'q-1');
+  tools.answer('q-1', [{ selected: ['Release'], custom: '', skipped: false }]);
+  const result = await pending;
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.answers[0].selected, ['Release']);
+  assert.equal(shownQuestion, null);
+});
+
+test('extractLinks, extractArtifacts, highlightCode, and renderMarkdown work cleanly', () => {
+  const md = '请查看 [Android 文档](https://developer.android.com/guide) 和 https://github.com/Wyun09/inkvoy\n\n```js\nconst x = 42;\n```';
+  const links = extractLinks(md);
+  assert.equal(links.length, 2);
+  assert.equal(links[0].url, 'https://developer.android.com/guide');
+
+  const html = renderMarkdown(md);
+  assert.ok(html.includes('tok-kw'));
+  assert.ok(html.includes('tok-num'));
+
+  const hi = highlightCode('def hello(): return "ok"', 'py');
+  assert.ok(hi.includes('tok-kw') && hi.includes('tok-str'));
+
+  const artifacts = extractArtifacts({
+    tools: [
+      { call: { id: '1', function: { name: 'write_file' } }, args: { path: 'src/app.js' }, status: 'completed', result: { ok: true, bytes: 120 } },
+      { call: { id: '2', function: { name: 'terminal' } }, args: { command: 'npm test' }, status: 'completed', result: { ok: true, exitCode: 0 } },
+    ],
+  });
+  assert.equal(artifacts.length, 1);
+  assert.equal(artifacts[0].label, 'app.js');
+});
+
+test('new UI files contain zero emojis', async () => {
+  const emojiRegex = /\p{Extended_Pictographic}/u;
+  const files = [
+    'js/ui/icons.js', 'js/ui/syntax.js', 'js/ui/ocean.css',
+    'js/ui/app.html', 'js/ui/chat-view.js', 'js/ui/questions.js',
+    'js/ui/file-manager.js', 'js/ui/studio.js',
+  ];
+  for (const file of files) {
+    const content = await readFile(file, 'utf8');
+    assert.equal(emojiRegex.test(content), false, `Found emoji in ${file}`);
+  }
+});

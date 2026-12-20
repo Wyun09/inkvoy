@@ -1,0 +1,91 @@
+import Ajv from 'ajv';
+import Ajv2019 from 'ajv/dist/2019.js';
+import Ajv2020 from 'ajv/dist/2020.js';
+import {LOCAL_TOOLS} from './client.js';
+import {randomUUID} from './platform.js';
+import {createClientStream} from './client-stream.js';
+import {setTimeout,clearTimeout} from './native-clock.js';
+import {createResponsesStream,toResponses} from './responses.js';
+import {normalizeCatalog,normalizeEfforts,requestEffort} from './reasoning.js';
+export function normalizeEndpoint(value,models=false){
+ const u=new URL(String(value).trim());if(!['http:','https:'].includes(u.protocol)||!u.hostname||u.username||u.password||u.hash||u.href.length>4096)throw new Error('请输入完整的 HTTP(S) API 地址');
+ let path=u.pathname.replace(/\/+$/,'');if(!path)path='/v1';if(path.endsWith('/chat/completions'))path=path.slice(0,-17);u.pathname=path+(models?'/models':'/chat/completions');return u.href;
+}
+export function validateProfile(value){const account=value.kind==='openai-account';const p={id:String(value.id||randomUUID()),name:String(value.name||(account?'ChatGPT':'自定义 API')).trim().slice(0,50),endpoint:account?'https://api.openai.com/v1':String(value.endpoint||'').trim(),model:String(value.model||'').trim(),key:account?'':String(value.key||'').trim(),reasoning:account||!!value.reasoning,modelCapabilities:normalizeCatalog(value.modelCapabilities),...(Number.isFinite(value.catalogCheckedAt)?{catalogCheckedAt:value.catalogCheckedAt}:{}),...(value.reasoningConfig?.model===value.model&&value.reasoningConfig?.source==='manual'?{reasoningConfig:{model:value.model,source:'manual',levels:normalizeEfforts(value.reasoningConfig.levels)}}:{}),vision:account||!!value.vision,...(Number.isInteger(value.contextWindow)&&value.contextWindow>=8192&&value.contextWindow<=2000000?{contextWindow:value.contextWindow}:{}),...(account?{kind:'openai-account',accountId:String(value.accountId||'')}:{} )};normalizeEndpoint(p.endpoint);if(account&&!p.accountId)throw new Error('请先选择已登录的 ChatGPT 账号');if(!p.model||p.model.length>160)throw new Error('请填写模型 ID');if(p.key.length>4096||/[\r\n]/.test(p.key))throw new Error('API 密钥格式不正确');return p;}
+const validators=new WeakMap();
+export function validateProviderCompletion(response,requestId,tools=LOCAL_TOOLS){
+ const message=response?.choices?.[0]?.message;if(!message||message.role!=='assistant'||message.content!=null&&typeof message.content!=='string')throw new Error('接口没有返回有效的 assistant 消息');
+ if(response.choices[0].finish_reason==='length'&&message.tool_calls?.length)throw new Error('工具参数被模型输出上限截断，未执行工具');
+ if(message.tool_calls){if(!Array.isArray(message.tool_calls)||message.tool_calls.length>32)throw new Error('接口返回的工具调用数量不正确');if(!validators.has(tools)){validators.set(tools,new Map(tools.map(t=>{const schema=t.function.parameters||{type:'object'},dialect=String(schema.$schema||''),Validator=dialect.includes('2020-12')?Ajv2020:dialect.includes('2019-09')?Ajv2019:Ajv;return [t.function.name,new Validator({strict:false,allErrors:false,validateFormats:false}).compile(schema)];})));}
+  const ids=new Set();for(const [index,call]of message.tool_calls.entries()){let args;try{args=JSON.parse(call.function?.arguments);}catch{throw new Error('接口返回的工具参数不是完整 JSON');}const check=validators.get(tools).get(call.function?.name);if(!call.id||ids.has(call.id)||call.type!=='function'||!check||!check(args))throw new Error('接口返回了无效工具或参数，未执行本机操作');ids.add(call.id);call.id=requestId+'-tool-'+index;}
+ }
+ if(!message.content&&!message.tool_calls?.length)throw new Error('接口返回了空回答');const hit=response.usage?.prompt_cache_hit_tokens??response.usage?.prompt_tokens_details?.cached_tokens;response.usage_meta={source:'custom_api',usage:response.usage||null,cache:{status:Number.isFinite(hit)?hit>0?'hit':'miss':'unknown',tokens_reported:Number.isFinite(hit),...(Number.isFinite(hit)?{hit_tokens:hit}:{})}};return response;
+}
+export function createProviders({native=globalThis.NativeBridge,save,initial={},onChange=()=>{}}){
+ let profiles=[];for(const p of (Array.isArray(initial.profiles)?initial.profiles:[]).slice(0,8))try{profiles.push(validateProfile(p));}catch{}
+ let selected=profiles.some(p=>p.id===initial.selected)?initial.selected:'web',saving=Promise.resolve();const pending=new Map();
+ const current=()=>profiles.find(p=>p.id===selected);
+ const snapshot=()=>({selected,profiles:profiles.map(({key,...p})=>({...p,hasKey:!!key}))});
+ const commit=change=>{const work=saving.catch(()=>{}).then(async()=>{const [next,choice]=change();const raw=JSON.stringify({version:1,selected:choice,profiles:next});if(await save(raw)===false)throw new Error('模型配置无法加密保存，请检查本机存储');profiles=next;selected=choice;onChange(snapshot());});saving=work;return work;};
+ async function upsert(value){const p=validateProfile(value);await commit(()=>{const next=profiles.filter(item=>item.id!==p.id);if(next.length>=8)throw new Error('最多保存 8 个自定义接口');next.push(p);return [next,p.id];});return p.id;}
+ async function select(id){await commit(()=>{if(id!=='web'&&!profiles.some(p=>p.id===id))throw new Error('此接口配置已不存在');return [profiles,id];});}
+ async function remove(id){await commit(()=>[profiles.filter(p=>p.id!==id),selected===id?'web':selected]);}
+ function start(id,profile,body,onProgress,operation='chat',background=false){
+  return new Promise((resolve,reject)=>{if(!native?.providerRequest){reject(new Error('请更新应用后使用自定义接口'));return;}const stream=createClientStream(),timer=setTimeout(()=>{pending.delete(id);native.providerCancel?.(id);reject(new Error('自定义接口请求超时'));},operation==='models'?20000:600000);const redact=text=>{let value=String(text||'接口请求失败');if(profile.key)value=value.split(profile.key).join('[已隐藏]');return value.replace(/Bearer\s+[^\s"']+/gi,'Bearer [已隐藏]').slice(0,500);};pending.set(id,{resolve,reject,stream,timer,onProgress,operation,background,redact});
+   if(profile.kind==='openai-account'){pending.get(id).stream=operation==='models'?stream:createResponsesStream();pending.get(id).account=true;}
+   native.providerRequest(id,JSON.stringify(profile.kind==='openai-account'?{kind:'openai-account',accountId:profile.accountId,operation,body}:{endpoint:normalizeEndpoint(profile.endpoint),key:profile.key,operation,body}));
+  });
+ }
+ const activeRetries=new Map();
+ function isTransientError(error){
+  if(!error)return false;
+  if(error.code==='cancelled')return false;
+  if(error.retryable===true)return true;
+  const msg=String(error.message||'');
+  return /超时|断开|重置|连接失败|EOF|timeout|reset|HTTP (?:408|429|500|502|503|504)/i.test(msg);
+ }
+ async function request(id,body,onProgress,profile=current()){
+  if(!profile)throw new Error('请先选择自定义接口');
+  const thinkingMode=profile.kind!=='openai-account'&&Boolean(profile.reasoning||requestEffort(profile,body.reasoning_effort)||/reasoner|thinking|r1|k2\.5|kimi|qwq/i.test(profile.model||'')||body.messages.some(m=>m.role==='assistant'&&m.reasoning_content!==undefined));
+  const wireMessages=thinkingMode?body.messages.map(m=>m.role==='assistant'&&m.tool_calls?.length&&m.reasoning_content===undefined?{...m,reasoning_content:''}:m):body.messages;
+  const payload=profile.kind==='openai-account'?toResponses(body,profile):{model:profile.model,messages:wireMessages,stream:true,stream_options:{include_usage:true},...(Number.isInteger(body.max_tokens)&&body.max_tokens>0?{max_tokens:body.max_tokens}:{}),...(body.tools?{tools:body.tools}:{}),...(requestEffort(profile,body.reasoning_effort)?{reasoning_effort:requestEffort(profile,body.reasoning_effort)}:{})};
+  const delays=[1000,2500,5000];
+  const state={cancelled:false,timer:null,currentId:id};
+  activeRetries.set(id,state);
+  try{
+   for(let attempt=0;attempt<=delays.length;attempt++){
+    if(state.cancelled)throw new Error('请求已停止');
+    const attemptId=attempt===0?id:id+'-r'+attempt;
+    state.currentId=attemptId;
+    let receivedAny=false;
+    try{
+     const result=await start(attemptId,profile,payload,v=>{receivedAny=true;onProgress?.(v);});
+     const response=validateProviderCompletion(result,id,body.tools||[]);
+     if(profile.kind==='openai-account')response.usage_meta.source='openai_account';
+     return response;
+    }catch(error){
+     if(state.cancelled||attempt>=delays.length||receivedAny||!isTransientError(error))throw error;
+     onProgress?.({phase:'reconnecting',content:'',reasoning:'',attempt:attempt+1,maxAttempts:delays.length});
+     await new Promise((resolve,reject)=>{
+      state.timer=setTimeout(()=>{state.timer=null;resolve();},delays[attempt]);
+      state.rejectWait=reject;
+     });
+    }
+   }
+  }finally{
+   if(state.timer)clearTimeout(state.timer);
+   activeRetries.delete(id);
+  }
+ }
+ async function catalog(profile,background=false){normalizeEndpoint(profile.endpoint);if(/[\r\n]/.test(profile.key||''))throw new Error('API 密钥格式不正确');const r=await start('models-'+randomUUID(),profile,{},null,'models',background);if(profile.kind==='openai-account'){const listed=r?.models??r?.data;if(!Array.isArray(listed))throw new Error('账号未返回可用模型目录，请检查计划调用权限');return normalizeCatalog(listed.filter(m=>m&&(!m.visibility||m.visibility==='list')));}if(!Array.isArray(r?.data))throw new Error('接口未提供标准模型列表，可手动填写模型 ID');return normalizeCatalog(r.data);}
+ async function models(profile){const items=await catalog(profile);return profile.kind==='openai-account'?items:items.map(m=>m.id);}
+ async function discover(id){const original=profiles.find(p=>p.id===id);if(!original)return;const items=await catalog(original,true);await commit(()=>{const live=profiles.find(p=>p.id===id);if(!live||live.model!==original.model||live.endpoint!==original.endpoint||live.key!==original.key||live.accountId!==original.accountId)return [profiles,selected];const found=items.find(m=>m.id===live.model),next={...live,modelCapabilities:items,catalogCheckedAt:Date.now(),...(!live.contextWindow&&found?.contextWindow?{contextWindow:found.contextWindow}:{})};return [profiles.map(p=>p.id===id?next:p),selected];});return items;}
+ function event(id,value){const p=pending.get(id);if(!p)return;try{if(value.type==='data'){p.stream.push(value.text);p.onProgress?.(p.stream.preview());if(p.account&&p.stream.done){const result=p.stream.finish();clearTimeout(p.timer);pending.delete(id);native.providerCancel?.(id);p.resolve(result);}return;}if(value.type==='error'){const error=new Error(value.message||'自定义接口请求失败');error.code=value.code;error.retryable=value.retryable;throw error;}if(value.type!=='end'&&value.type!=='response')return;if(value.type==='response'&&p.account&&p.operation!=='models')p.stream.accept(value.body);const result=value.type==='response'&&!(p.account&&p.operation!=='models')?value.body:p.stream.finish();if(result?.error)throw new Error(result.error.message||'接口返回错误');clearTimeout(p.timer);pending.delete(id);p.resolve(result);}catch(error){clearTimeout(p.timer);pending.delete(id);native.providerCancel?.(id);const safe=new Error(p.redact(error?.message||error));safe.code=error.code;safe.retryable=error.retryable;p.reject(safe);}}
+ function cancel(id){
+  const retry=activeRetries.get(id);
+  if(retry){retry.cancelled=true;if(retry.timer){clearTimeout(retry.timer);retry.timer=null;retry.rejectWait?.(new Error('请求已停止'));}id=retry.currentId;}
+  const p=pending.get(id);if(!p)return !!retry;
+  native.providerCancel?.(id);clearTimeout(p.timer);pending.delete(id);p.reject(new Error('请求已停止'));return true;
+ }
+ return {snapshot,current,upsert,select,remove,request,models,catalog,discover,event,cancel,cancelModels(){for(const [id,p]of pending)if(p.operation==='models'&&!p.background)cancel(id);},profile:id=>{const p=profiles.find(p=>p.id===id);return p?{...p}:null;}};
+}
