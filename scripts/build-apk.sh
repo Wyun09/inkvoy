@@ -38,7 +38,15 @@ echo "    Build-Tools: $BUILD_TOOLS"
 echo "    Platform: $ANDROID_JAR"
 
 # 1. Build slim JS/CSS assets
-if [[ -d node_modules/esbuild ]]; then npm run build:assets; else echo "==> Using prebuilt app/src/main/assets (no node_modules needed)"; fi
+if [[ ! -d node_modules/esbuild && -d "$HOME/inkvoy-refactored/node_modules/esbuild" ]]; then
+  ln -s "$HOME/inkvoy-refactored/node_modules" "$ROOT_DIR/node_modules"
+fi
+if [[ -d node_modules/esbuild ]]; then
+  npm run build:assets
+else
+  echo "Error: node_modules/esbuild not found. Please run 'npm install' or unpack into ~/inkvoy-refactored." >&2
+  exit 1
+fi
 
 # 2. Prepare clean build workspace
 rm -rf "$BUILD_DIR/classes" "$BUILD_DIR/dex" "$BUILD_DIR/assets" "$BUILD_DIR/native-pkg"
@@ -108,8 +116,11 @@ APK_OUT="$OUT_DIR/inkvoy-${VERSION}-lite.apk"
   "$BUILD_DIR/aligned.apk"
 
 "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK_OUT"
-ls -lh "$APK_OUT"
-echo "==> Done: $APK_OUT"
+rm -f "$BUILD_DIR/unsigned.apk" "$BUILD_DIR/aligned.apk" "$BUILD_DIR/resources.apk"
+cp -f "$APK_OUT" "$OUT_DIR/inkvoy-latest.apk"
+ls -lh "$APK_OUT" "$OUT_DIR/inkvoy-latest.apk"
+sha256sum "$APK_OUT" 2>/dev/null || true
+echo "==> Done (SIGNED): $APK_OUT"
 
 if [[ -d "/storage/emulated/0/Download" ]]; then
   cp -f "$APK_OUT" "/storage/emulated/0/Download/inkvoy-v${VERSION}.apk"

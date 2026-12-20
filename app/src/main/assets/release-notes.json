@@ -1,0 +1,17 @@
+{
+  "appId": "inkvoy",
+  "name": "Inkvoy",
+  "packageName": "io.github.deepseekbridge",
+  "version": "1.2.1",
+  "versionCode": 51,
+  "releasedAt": "2026-12-20",
+  "title": "本机运行环境与工具链修复",
+  "summary": "修复 Android 13 下 .termux 二进制无法直接执行、TLS 证书路径失效及环境变量缺失问题。",
+  "changelog": [
+    "修复 SELinux 禁止执行 app_data_file 的问题，终端与 STDIO MCP 自动通过 linker64 代理运行 .termux/bin 工具",
+    "移除 PATH 中不存在的 com.termux 路径，自动注入 PREFIX、WORKSPACE、TMPDIR、SSL_CERT_FILE 与 npm_config_script_shell",
+    "npm 与 npx 改为直接调用 npm-cli.js / npx-cli.js，绕过失效的 Termux shebang",
+    "内置 inkvoy_env、inkvoy_install_python、inkvoy_install_pkg、inkvoy_clean 与 inkvoy_migrate_toolchain 命令",
+    "自动补齐 libbz2.so.1.0 软链并将 MCP 的 /workspace 路径映射到真实项目目录"
+  ]
+}

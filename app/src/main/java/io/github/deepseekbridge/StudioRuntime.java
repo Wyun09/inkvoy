@@ -113,20 +113,13 @@ public final class StudioRuntime {
         return st.optBoolean("installed")&&installer.root()!=null&&installer.root().isDirectory();
     }
     private String resolveHostShell(){
-        for(String candidate:new String[]{
-                "/data/data/com.termux/files/usr/bin/bash",
-                "/data/data/com.termux/files/usr/bin/sh",
-                "/system/bin/sh"
-        }){
-            File f=new File(candidate);
-            if(f.isFile()&&f.canExecute())return candidate;
-        }
         return "/system/bin/sh";
     }
     private JSONObject hostRuntimeStatus()throws JSONException{
         boolean isolated=useIsolatedImage();
         String shell=resolveHostShell();
         JSONObject base=installer.status();
+        File toolchain=isolated?null:HostToolchain.resolveToolchainDir(context,null);
         base.put("mode",isolated?"local-debian":"host-direct");
         base.put("ready",true);
         base.put("installed",true);
@@ -135,7 +128,15 @@ public final class StudioRuntime {
         base.put("phase","ready");
         base.remove("error");
         base.remove("errorCode");
-        base.put("message",isolated?"本机 Debian 环境已就绪":"本机直连运行环境已就绪（"+shell+"），无需下载隔离镜像");
+        if(!isolated){
+            base.put("toolchain",toolchain!=null?toolchain.getAbsolutePath():"");
+            base.put("tools",HostToolchain.detectAvailableTools(toolchain));
+        }
+        base.put("message",isolated
+                ?"本机 Debian 环境已就绪"
+                :(toolchain!=null
+                    ?"本机直连运行环境已就绪（"+shell+" · linker64 自动代理："+toolchain.getName()+"）"
+                    :"本机直连运行环境已就绪（"+shell+"），无需下载隔离镜像"));
         return base;
     }
     private synchronized void ensure(String project)throws Exception{
@@ -194,7 +195,8 @@ public final class StudioRuntime {
         }
     }
     private ManagedTasks.Child launchManaged(String project,String command,String cwd)throws Exception{
-        List<String> args=argv(project,cwd,false,command);String[] env=environment().entrySet().stream().map(e->e.getKey()+"="+e.getValue()).toArray(String[]::new);
+        File projectDir=files.project(project);
+        List<String> args=argv(project,cwd,false,command);String[] env=environment(projectDir).entrySet().stream().map(e->e.getKey()+"="+e.getValue()).toArray(String[]::new);
         int[] spawned=NativePty.spawnPiped(args.get(0),files.project(project).getPath(),args.toArray(new String[0]),env);final int pid=spawned[0];
         final ParcelFileDescriptor outFd=ParcelFileDescriptor.adoptFd(spawned[1]),errFd=ParcelFileDescriptor.adoptFd(spawned[2]);
         final InputStream out=new ParcelFileDescriptor.AutoCloseInputStream(outFd),err=new ParcelFileDescriptor.AutoCloseInputStream(errFd);
@@ -202,12 +204,13 @@ public final class StudioRuntime {
     }
     private static String quoteShell(String text){return "'"+text.replace("'","'\\''")+"'";}
     private ExtensionHub.Child launchExtension(String project,JSONObject config)throws Exception{
-        files.project(project);
+        File projectDir = files.project(project);
         boolean isolated = useIsolatedImage();
         if (isolated) ensure(project);
-        StringBuilder command = new StringBuilder();
-        JSONObject variables = config.optJSONObject("env");
+        String commandText;
         if (isolated) {
+            StringBuilder command = new StringBuilder();
+            JSONObject variables = config.optJSONObject("env");
             command.append("exec env");
             if (variables != null) {
                 for (Iterator<String> keys = variables.keys(); keys.hasNext();) {
@@ -215,26 +218,19 @@ public final class StudioRuntime {
                     command.append(' ').append(quoteShell(key + "=" + variables.getString(key)));
                 }
             }
-        } else {
-            if (variables != null) {
-                for (Iterator<String> keys = variables.keys(); keys.hasNext();) {
-                    String key = keys.next();
-                    if (key.matches("[A-Za-z_][A-Za-z0-9_]*")) {
-                        command.append(key).append('=').append(quoteShell(variables.getString(key))).append(' ');
-                    }
+            command.append(' ').append(quoteShell(config.getString("command")));
+            JSONArray arguments = config.optJSONArray("args");
+            if (arguments != null) {
+                for (int i = 0; i < arguments.length(); i++) {
+                    command.append(' ').append(quoteShell(arguments.getString(i)));
                 }
             }
-            command.append("exec");
+            commandText = command.toString();
+        } else {
+            commandText = HostToolchain.buildMcpExecCommand(context, projectDir, config);
         }
-        command.append(' ').append(quoteShell(config.getString("command")));
-        JSONArray arguments = config.optJSONArray("args");
-        if (arguments != null) {
-            for (int i = 0; i < arguments.length(); i++) {
-                command.append(' ').append(quoteShell(arguments.getString(i)));
-            }
-        }
-        List<String> args = argv(project, "", false, command.toString());
-        String[] env = environment().entrySet().stream().map(e -> e.getKey() + "=" + e.getValue()).toArray(String[]::new);
+        List<String> args = argv(project, "", false, commandText);
+        String[] env = environment(projectDir).entrySet().stream().map(e -> e.getKey() + "=" + e.getValue()).toArray(String[]::new);
         int[] child = NativePty.spawnStdio(args.get(0), files.project(project).getPath(), args.toArray(new String[0]), env);
         InputStream stdout=new ParcelFileDescriptor.AutoCloseInputStream(ParcelFileDescriptor.adoptFd(child[1])),stderr=new ParcelFileDescriptor.AutoCloseInputStream(ParcelFileDescriptor.adoptFd(child[2]));OutputStream stdin=new ParcelFileDescriptor.AutoCloseOutputStream(ParcelFileDescriptor.adoptFd(child[3]));
         return new ExtensionHub.Child(){volatile boolean exited;public InputStream stdout(){return stdout;}public InputStream stderr(){return stderr;}public OutputStream stdin(){return stdin;}public int await(){int code=JNI.waitFor(child[0]);exited=true;return code;}public void stop(){if(!exited){try{Os.kill(child[0],OsConstants.SIGQUIT);}catch(Exception ignored){}processCleanup.schedule(()->{try{if(!exited){Os.kill(-child[0],OsConstants.SIGKILL);Os.kill(child[0],OsConstants.SIGKILL);}}catch(Exception ignored){}},250,TimeUnit.MILLISECONDS);}try{stdin.close();}catch(Exception ignored){}}};
@@ -245,13 +241,13 @@ public final class StudioRuntime {
         File projectDir=files.project(project),work=files.resolve(project,cwd);if(!work.isDirectory())throw new IOException("Command working directory does not exist");
         if(!useIsolatedImage()){
             String shell=resolveHostShell();
+            File toolchain=HostToolchain.resolveToolchainDir(context,projectDir);
+            File envFile=HostToolchain.ensureEnvScript(context,projectDir,toolchain);
             List<String> args=new ArrayList<>();
             args.add(shell);
-            if(interactive){
-                if(shell.endsWith("bash"))args.add("-i");
-            }else{
+            if(!interactive){
                 args.add("-c");
-                args.add("cd "+quoteShell(work.getAbsolutePath())+" && "+command);
+                args.add(". "+quoteShell(envFile.getAbsolutePath())+" && cd "+quoteShell(work.getAbsolutePath())+" && "+command);
             }
             return args;
         }
@@ -265,28 +261,16 @@ public final class StudioRuntime {
         if(interactive)args.add("--login");else{args.add("-lc");args.add(command);}return args;
     }
     private Map<String,String> environment(){
-        String lib=context.getApplicationInfo().nativeLibraryDir;
-        File temp=new File(context.getCacheDir(),"inkvoy-tmp");temp.mkdirs();
-        Map<String,String> env=new HashMap<>();
-        env.put("PATH","/data/data/com.termux/files/usr/bin:/system/bin:/system/xbin:/vendor/bin:"+lib);
-        env.put("HOME",context.getFilesDir().getAbsolutePath());
-        env.put("TERM","xterm-256color");
-        env.put("LANG","C.UTF-8");
-        env.put("COLORTERM","truecolor");
-        env.put("ANDROID_ROOT","/system");
-        env.put("ANDROID_DATA","/data");
-        env.put("PROOT_LOADER",lib+"/libproot_loader.so");
-        env.put("PROOT_TMP_DIR",temp.getPath());
-        env.put("PROOT_NO_SECCOMP","1");
-        env.put("LD_LIBRARY_PATH",lib);
-        env.put("TMPDIR",temp.getPath());
-        return env;
+        return environment(null);
+    }
+    private Map<String,String> environment(File projectDir){
+        return HostToolchain.buildEnvironment(context, projectDir);
     }
     private static final class Command{volatile int pid;volatile boolean cancelled;final CountDownLatch done=new CountDownLatch(1);volatile int exitCode;void cancel(){if(done.getCount()==0)return;cancelled=true;int target=pid;if(target>0){try{Os.kill(-target,OsConstants.SIGTERM);}catch(Exception ignored){}try{Os.kill(target,OsConstants.SIGTERM);}catch(Exception ignored){}Thread killer=new Thread(()->{try{if(!done.await(250,TimeUnit.MILLISECONDS)){try{Os.kill(-target,OsConstants.SIGKILL);}catch(Exception ignored){}try{Os.kill(target,OsConstants.SIGKILL);}catch(Exception ignored){}}}catch(InterruptedException ignored){}},"studio-kill");killer.setDaemon(true);killer.start();}}}
     private JSONObject command(String id,String project,String command,String cwd,int seconds)throws Exception{
         if(journal().cancelled(id))return new JSONObject().put("ok",false).put("executed",false).put("cancelled",true).put("error","命令在启动前已取消");
         if(command.isEmpty()||command.length()>32768||command.indexOf('\0')>=0)throw new IOException("Command must be 1–32768 characters without NUL");seconds=Math.max(1,Math.min(600,seconds));Command job=new Command();if(commands.putIfAbsent(id,job)!=null)throw new IOException("Command ID is already active");long start=SystemClock.elapsedRealtime();ScheduledFuture<?> progress=null;
-        try{if(journal().cancelled(id)||job.cancelled)return new JSONObject().put("ok",false).put("executed",false).put("cancelled",true);List<String> args=argv(project,cwd,false,command);String[] env=environment().entrySet().stream().map(e->e.getKey()+"="+e.getValue()).toArray(String[]::new);int[] spawned=NativePty.spawnPiped(args.get(0),files.project(project).getPath(),args.toArray(new String[0]),env);job.pid=spawned[0];if(job.cancelled)job.cancel();
+        try{if(journal().cancelled(id)||job.cancelled)return new JSONObject().put("ok",false).put("executed",false).put("cancelled",true);File projectDir=files.project(project);List<String> args=argv(project,cwd,false,command);String[] env=environment(projectDir).entrySet().stream().map(e->e.getKey()+"="+e.getValue()).toArray(String[]::new);int[] spawned=NativePty.spawnPiped(args.get(0),projectDir.getPath(),args.toArray(new String[0]),env);job.pid=spawned[0];if(job.cancelled)job.cancel();
             ParcelFileDescriptor outFd=ParcelFileDescriptor.adoptFd(spawned[1]),errFd=ParcelFileDescriptor.adoptFd(spawned[2]);CommandCapture stdout=new CommandCapture(new ParcelFileDescriptor.AutoCloseInputStream(outFd)),stderr=new CommandCapture(new ParcelFileDescriptor.AutoCloseInputStream(errFd));Thread out=new Thread(stdout,"studio-stdout"),err=new Thread(stderr,"studio-stderr");out.start();err.start();
             final long[] revision={-1,-1,0};progress=processCleanup.scheduleAtFixedRate(()->{try{
                 CommandCapture.Snapshot a=stdout.snapshot(),b=stderr.snapshot();if(a.revision==revision[0]&&b.revision==revision[1])return;
@@ -307,7 +291,7 @@ public final class StudioRuntime {
         synchronized void close(){if(exited)return;exited=true;try{Os.kill(pid,OsConstants.SIGQUIT);}catch(Exception ignored){}try{descriptor.close();}catch(IOException ignored){}}
     }
     private synchronized JSONObject openTerminal(String project,int rows,int cols)throws Exception{
-        if(terminals.size()>=4)throw new IOException("最多 4 个终端会话");ensure(project);List<String> args=argv(project,"",true,null);Map<String,String> env=environment();String[] envArray=env.entrySet().stream().map(e->e.getKey()+"="+e.getValue()).toArray(String[]::new);int[] pid=new int[1];
+        if(terminals.size()>=4)throw new IOException("最多 4 个终端会话");ensure(project);File projectDir=files.project(project);List<String> args=argv(project,"",true,null);Map<String,String> env=environment(projectDir);String[] envArray=env.entrySet().stream().map(e->e.getKey()+"="+e.getValue()).toArray(String[]::new);int[] pid=new int[1];
         int fd=JNI.createSubprocess(args.get(0),files.project(project).getPath(),args.toArray(new String[0]),envArray,pid,Math.max(2,Math.min(300,rows)),Math.max(10,Math.min(500,cols)),0,0);if(fd<0||pid[0]<=0)throw new IOException("创建 PTY 失败");
         String id=UUID.randomUUID().toString();Pty t=new Pty(id,project,fd,pid[0]);terminals.put(id,t);
         Thread reader=new Thread(()->{try{byte[] b=new byte[8192];int n;while((n=t.input.read(b))!=-1)t.accept(b,n);}catch(Exception ignored){}},"studio-pty-reader");reader.start();
@@ -315,7 +299,9 @@ public final class StudioRuntime {
         return new JSONObject().put("id",id).put("pid",pid[0]);
     }
     private JSONObject selfTest(String project)throws Exception{
-        String script="/opt/studio/selftest/run.sh";
+        String script=useIsolatedImage()
+                ?"/opt/studio/selftest/run.sh"
+                :"inkvoy_env && (node -v 2>&1 || true) && (npm -v 2>&1 || true) && (bash --version 2>&1 | head -n 1 || true)";
         JSONObject result=command("selftest-"+UUID.randomUUID(),project,script,"",600);installer.verified(result.optBoolean("ok"));return result;
     }
     public void importFile(Uri uri,String project){workers.submit(()->{JSONObject event=new JSONObject();try{String name="imported-file";try(Cursor c=context.getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){if(c!=null&&c.moveToFirst())name=c.getString(0);}name=name.replaceAll("[\\\\/\\x00-\\x1f]","_");if(name.isEmpty()||name.equals(".")||name.equals(".."))name="imported-file";File target=files.resolve(project,name);if(target.exists()){String base=name;for(int i=1;target.exists();i++){name="import-"+i+"-"+base;target=files.resolve(project,name);}}File temp=File.createTempFile(".studio-import-",".tmp",files.project(project));boolean saved=false;try{try(InputStream in=context.getContentResolver().openInputStream(uri);FileOutputStream out=new FileOutputStream(temp)){if(in==null)throw new IOException("无法读取所选文件");byte[] b=new byte[65536];long total=0;int n;while((n=in.read(b))!=-1){total+=n;if(total>536870912L)throw new IOException("导入文件超过 512 MiB");out.write(b,0,n);}out.getFD().sync();}if(!temp.renameTo(target))throw new IOException("文件导入提交失败");saved=true;}finally{if(!saved)temp.delete();}event.put("path",name).put("project",project);}catch(Exception e){try{event.put("error",e.getMessage());}catch(JSONException ignored){}}try{event.put("type","import");}catch(JSONException ignored){}event(event);});}
@@ -326,11 +312,12 @@ public final class StudioRuntime {
 
     private String findBinary(String name) {
         String[] dirs = {
-            "/data/data/com.termux/files/usr/bin",
-            "/data/data/com.termux/files/home/.local/bin",
             context.getFilesDir().getAbsolutePath() + "/bin",
             "/system/bin",
-            "/system/xbin"
+            "/system/xbin",
+            "/vendor/bin",
+            "/data/data/com.termux/files/usr/bin",
+            "/data/data/com.termux/files/home/.local/bin"
         };
         for (String d : dirs) {
             File f = new File(d, name);
@@ -513,7 +500,7 @@ public final class StudioRuntime {
         conn.setRequestMethod("GET");
         conn.setRequestProperty("Accept", "application/json, text/plain, */*");
         conn.setRequestProperty("Cache-Control", "no-cache");
-        conn.setRequestProperty("User-Agent", "Inkvoy-Android/1.2.0");
+        conn.setRequestProperty("User-Agent", "Inkvoy-Android/1.2.1");
         int code = conn.getResponseCode();
         InputStream stream = (code >= 200 && code < 400) ? conn.getInputStream() : conn.getErrorStream();
         StringBuilder sb = new StringBuilder();
