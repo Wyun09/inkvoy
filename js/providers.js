@@ -87,5 +87,33 @@ export function createProviders({native=globalThis.NativeBridge,save,initial={},
   const p=pending.get(id);if(!p)return !!retry;
   native.providerCancel?.(id);clearTimeout(p.timer);pending.delete(id);p.reject(new Error('请求已停止'));return true;
  }
- return {snapshot,current,upsert,select,remove,request,models,catalog,discover,event,cancel,cancelModels(){for(const [id,p]of pending)if(p.operation==='models'&&!p.background)cancel(id);},profile:id=>{const p=profiles.find(p=>p.id===id);return p?{...p}:null;}};
+ function findDeepSeekProfile(){
+  const cur=current();
+  if(cur&&cur.kind!=='openai-account'&&cur.key&&/deepseek\.com/i.test(cur.endpoint||''))return cur;
+  return profiles.find(p=>p.kind!=='openai-account'&&p.key&&/deepseek\.com/i.test(p.endpoint||''))||null;
+ }
+ async function search(id,query,oriQuestion='',profile=findDeepSeekProfile()){
+  if(!profile)return null;
+  const body={query:String(query||'').trim().slice(0,128),count:8,need_content:false,...(oriQuestion?{ori_question:String(oriQuestion).trim().slice(0,128)}:{})};
+  const r=await start('ds-search-'+id,profile,body,null,'search',false);
+  const items=Array.isArray(r?.results)?r.results:Array.isArray(r?.data)?r.data:Array.isArray(r?.items)?r.items:[];
+  return {raw:r,results:items,endpoint:profile.endpoint};
+ }
+ async function quickComplete(messages,profile=current()){
+  if(!profile||profile.kind==='openai-account')return null;
+  const isDeepSeek=/deepseek\.com/i.test(profile.endpoint||'');
+  const titleModel=(isDeepSeek&&/reasoner|flash|r1/i.test(profile.model||''))?'deepseek-chat':profile.model;
+  const tryModels=titleModel!==profile.model?[titleModel,profile.model]:[profile.model];
+  for(const m of tryModels){
+   const id='title-'+randomUUID();
+   const payload={model:m,messages,stream:true,max_tokens:128,temperature:0.3,...(isDeepSeek?{thinking:{type:'disabled'}}:{})};
+   try{
+    const result=await start(id,profile,payload,null,'chat',true);
+    const txt=String(result?.choices?.[0]?.message?.content||'').trim();
+    if(txt)return txt;
+   }catch{}
+  }
+  return null;
+ }
+ return {snapshot,current,upsert,select,remove,request,models,catalog,discover,event,cancel,search,quickComplete,hasDeepSeekSearch:()=>Boolean(findDeepSeekProfile()),cancelModels(){for(const [id,p]of pending)if(p.operation==='models'&&!p.background)cancel(id);},profile:id=>{const p=profiles.find(p=>p.id===id);return p?{...p}:null;}};
 }

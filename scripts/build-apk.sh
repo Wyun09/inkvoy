@@ -112,6 +112,6 @@ ls -lh "$APK_OUT"
 echo "==> Done: $APK_OUT"
 
 if [[ -d "/storage/emulated/0/Download" ]]; then
-  cp -f "$OUT_DIR"/*.apk "/storage/emulated/0/Download/inkvoy-v1.0.1.apk" 2>/dev/null || true
-  echo "==> Copied to /storage/emulated/0/Download/inkvoy-v1.0.1.apk"
+  cp -f "$APK_OUT" "/storage/emulated/0/Download/inkvoy-v${VERSION}.apk"
+  echo "==> Copied to /storage/emulated/0/Download/inkvoy-v${VERSION}.apk"
 fi

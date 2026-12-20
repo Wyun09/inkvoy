@@ -127,9 +127,10 @@ public final class MainActivity extends Activity {
     private void refresh() {
         if (!available()) return;
         attach(service.runtime.browser); attach(service.runtime.engine);
-        service.runtime.publishUi(); applyTheme(service.runtime.uiDark); pushSafeInsets(); applyBrowserLayout();
+        service.runtime.publishUi(); applyTheme(service.runtime.uiDark); pushSafeInsets(); root.postDelayed(this::pushSafeInsets, 450); root.postDelayed(this::pushSafeInsets, 1200); applyBrowserLayout();
     }
     private void applyTheme(boolean dark) {
+        pushSafeInsets();
         if (appliedDark != null && appliedDark == dark) return;
         appliedDark = dark;
         int colour = dark ? Color.rgb(11, 20, 29) : Color.rgb(242, 247, 250);

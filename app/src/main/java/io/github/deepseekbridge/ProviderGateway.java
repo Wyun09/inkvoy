@@ -31,6 +31,10 @@ final class ProviderGateway {
     }
 
     static URL endpoint(String raw, boolean models) throws Exception {
+        return endpointForOperation(raw, models ? "models" : "chat");
+    }
+
+    static URL endpointForOperation(String raw, String operation) throws Exception {
         URI uri = new URI(raw.trim());
         String scheme = uri.getScheme();
         if (!("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme))
@@ -42,7 +46,9 @@ final class ProviderGateway {
         if (path == null || path.isEmpty() || path.equals("/")) path = "/v1";
         path = path.replaceAll("/+$", "");
         if (path.endsWith("/chat/completions")) path = path.substring(0, path.length() - 17);
-        path += models ? "/models" : "/chat/completions";
+        if ("models".equals(operation)) path += "/models";
+        else if ("search".equals(operation)) path += "/tools/search";
+        else path += "/chat/completions";
         return new URI(scheme, uri.getAuthority(), path, uri.getQuery(), null).toURL();
     }
 
@@ -126,7 +132,9 @@ final class ProviderGateway {
             try {
                 JSONObject input = new JSONObject(raw);
                 boolean account = "openai-account".equals(input.optString("kind"));
-                boolean models = "models".equals(input.optString("operation"));
+                String operation = input.optString("operation", "chat");
+                boolean models = "models".equals(operation);
+                boolean searchOp = "search".equals(operation);
                 if (account) {
                     if (accounts == null) throw new IOException("账号登录通道不可用");
                     job.accountId = input.getString("accountId");
@@ -139,7 +147,7 @@ final class ProviderGateway {
                 }
                 URL url = account
                         ? new URL(OpenAiAccounts.RESOURCE + (models ? "/models" : "/responses"))
-                        : endpoint(input.getString("endpoint"), models);
+                        : endpointForOperation(input.getString("endpoint"), operation);
                 host = url.getHost();
                 byte[] body = null;
                 if (!models) {
@@ -168,13 +176,16 @@ final class ProviderGateway {
                 String contentType = connection.getContentType();
                 try (InputStream inputStream = connection.getInputStream();
                      PushbackReader reader = new PushbackReader(new InputStreamReader(inputStream, StandardCharsets.UTF_8), 128)) {
-                    boolean streaming = !models && looksLikeEventStream(reader, contentType);
+                    boolean streaming = !models && !searchOp && looksLikeEventStream(reader, contentType);
                     if (!streaming) {
                         String result = readText(reader, models ? 1_048_576 : 8_388_608);
                         if (job.cancelled.get()) throw new InterruptedIOException("请求已停止");
                         JSONObject value;
                         try {
-                            value = new JSONObject(result);
+                            String trimmed = result.trim();
+                            value = trimmed.startsWith("[")
+                                    ? new JSONObject().put("results", new JSONArray(trimmed))
+                                    : new JSONObject(trimmed);
                         } catch (JSONException e) {
                             throw new IOException("接口响应格式无法识别；预期 JSON 或 SSE 事件流，请检查连接状态");
                         }

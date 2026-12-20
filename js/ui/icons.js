@@ -23,6 +23,8 @@ const PATHS = {
   check: '<path d="m5.5 12.5 4.2 4.2 8.8-9"/>',
   chevronRight: '<path d="m9 6 6 6-6 6"/>',
   chevronDown: '<path d="m6 9 6 6 6-6"/>',
+  chevronUp: '<path d="m6 15 6-6 6 6"/>',
+  spark: '<path d="M12 2.5 14.3 9.7 21.5 12l-7.2 2.3L12 21.5l-2.3-7.2L2.5 12l7.2-2.3Z" fill="currentColor" stroke="none"/>',
   arrowDown: '<path d="M12 5v14M6.5 13.5 12 19l5.5-5.5"/>',
   arrowLeft: '<path d="M19 12H5M10.5 6.5 5 12l5.5 5.5"/>',
   wave: '<path d="M3 12c1.8-2.2 3.6-2.2 5.4 0s3.6 2.2 5.4 0 3.6-2.2 5.4 0"/>',

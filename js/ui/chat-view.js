@@ -22,17 +22,131 @@ function contentToText(content) {
   return '';
 }
 
-function formatTime(ts) {
-  if (!ts) return '';
-  const d = new Date(ts);
-  if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-}
-
 function formatDuration(ms) {
   if (!Number.isFinite(ms) || ms <= 0) return '';
   if (ms < 1000) return `${Math.round(ms)}ms`;
   return `${(ms / 1000).toFixed(1)}s`;
+}
+
+function cleanStepTitle(raw, maxLen = 24) {
+  const s = String(raw || '')
+    .replace(/^[-*#>\d.\s]+/, '')
+    .replace(/[*`"'「『【《]/g, '')
+    .replace(/[：:。.!！?？]+$/, '')
+    .replace(/^(?:好的|首先|接下来|然后|现在|让我|我先|我来|用户想|用户希望|需要)[，,：:\s]*/, '')
+    .trim();
+  if (!s) return '';
+  return s.length > maxLen ? s.slice(0, maxLen) + '…' : s;
+}
+
+// Stabilize incomplete markdown tokens while streaming so raw ** / ` / [text](url never flash & jump
+function stabilizeStreamingMarkdown(raw) {
+  let text = String(raw || '').replace(/\r\n/g, '\n');
+  if (!text) return '';
+
+  // Close unclosed fenced code block
+  const fenceCount = (text.match(/^```/gm) || []).length;
+  if (fenceCount % 2 === 1) {
+    return text + '\n```';
+  }
+
+  // Stabilize only the active trailing line outside code blocks
+  const lastNl = text.lastIndexOf('\n');
+  const head = lastNl >= 0 ? text.slice(0, lastNl + 1) : '';
+  let tail = lastNl >= 0 ? text.slice(lastNl + 1) : text;
+
+  // Hide partial incomplete markdown link tail: [label](http... -> label
+  tail = tail.replace(/\[([^\]]+)\]\([^)\s]*$/, '$1');
+  // Auto-close dangling inline code backtick
+  if (((tail.match(/`/g) || []).length) % 2 === 1) tail += '`';
+  // Auto-close dangling bold ** or strikethrough ~~
+  if (((tail.match(/\*\*/g) || []).length) % 2 === 1) {
+    tail = tail.endsWith('**') ? tail.slice(0, -2) : tail + '**';
+  }
+  if (((tail.match(/~~/g) || []).length) % 2 === 1) {
+    tail = tail.endsWith('~~') ? tail.slice(0, -2) : tail + '~~';
+  }
+  // Strip bare trailing single '*' or '#' so heading/italic symbols don't flicker
+  if (/^\s*#{1,4}$/.test(tail)) tail = '';
+  else if (/(?:^|[^*])\*$/.test(tail)) tail = tail.slice(0, -1);
+
+  return head + tail;
+}
+
+function buildWorkflowSteps(turn) {
+  const steps = [];
+  const rawReasoning = String(turn.reasoning || '').trim();
+  const hasFinal = Boolean(contentToText(turn.final?.message?.content).trim());
+  const tools = turn.tools || [];
+  const hasRunningTool = tools.some((t) => t.status === 'running' || t.status === 'queued');
+  const isThinkingNow = Boolean(turn.live && !hasFinal && !hasRunningTool);
+
+  if (rawReasoning) {
+    const headingRe = /(?:^|\n)\s*\*\*([^*\n]{2,36})\*\*[ \t]*(?:\n|$)/g;
+    const matches = [...rawReasoning.matchAll(headingRe)];
+    if (matches.length) {
+      for (let i = 0; i < matches.length; i++) {
+        const m = matches[i];
+        const title = cleanStepTitle(m[1], 24) || `步骤 ${i + 1}`;
+        const bodyStart = m.index + m[0].length;
+        const bodyEnd = i + 1 < matches.length ? matches[i + 1].index : rawReasoning.length;
+        const detail = rawReasoning.slice(bodyStart, bodyEnd).trim();
+        const isLast = i === matches.length - 1;
+        steps.push({
+          id: `think-${i}`,
+          kind: 'think',
+          title,
+          detail,
+          status: isLast && isThinkingNow ? 'running' : 'completed',
+        });
+      }
+    } else {
+      const paras = rawReasoning.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+      const chunks = paras.length <= 5 ? paras : [...paras.slice(0, 4), paras.slice(4).join('\n\n')];
+      chunks.forEach((chunk, i) => {
+        const firstSentence = chunk.split(/[。！？!?\n]/)[0] || chunk;
+        const title = cleanStepTitle(firstSentence, 22) || (i === 0 ? '梳理思路' : `推导阶段 ${i + 1}`);
+        const isLast = i === chunks.length - 1;
+        steps.push({
+          id: `think-${i}`,
+          kind: 'think',
+          title,
+          detail: chunk,
+          status: isLast && isThinkingNow ? 'running' : 'completed',
+        });
+      });
+    }
+  }
+
+  tools.forEach((tool, idx) => {
+    const name = tool.call?.function?.name || 'tool';
+    const args = tool.args || {};
+    const label = TOOL_LABELS[name] || name;
+    const argRaw = String(args.query || args.path || args.url || args.command || args.action || '').trim();
+    const shortArg = argRaw ? (argRaw.includes('/') && !argRaw.startsWith('http') ? argRaw.split('/').pop() : argRaw).slice(0, 26) : '';
+    const st = tool.status || 'completed';
+    const normStatus = st === 'returned' ? 'completed' : st;
+    const stdout = tool.progress?.stdout || tool.result?.stdout || '';
+    const stderr = tool.progress?.stderr || tool.result?.stderr || '';
+    const errText = tool.result?.error || '';
+    const detailParts = [];
+    if (name === 'terminal' && args.command) detailParts.push(`$ ${String(args.command).slice(0, 1600)}`);
+    if (stdout) detailParts.push(String(stdout).slice(-3200));
+    if (stderr) detailParts.push(String(stderr).slice(-1600));
+    if (errText) detailParts.push(`错误：${errText}`);
+    steps.push({
+      id: `tool-${idx}`,
+      kind: 'tool',
+      toolName: name,
+      title: shortArg ? `${label} · ${shortArg}` : label,
+      detail: detailParts.join('\n\n'),
+      isErr: Boolean(errText || stderr),
+      dur: formatDuration(tool.progress?.durationMs || tool.result?.durationMs),
+      status: normStatus,
+    });
+  });
+
+  return steps;
 }
 
 export function extractLinks(text) {
@@ -69,7 +183,7 @@ export function extractArtifacts(turn) {
         kind: 'file',
         path: p,
         label: p.split('/').pop() || p,
-        tag: name === 'write_file' ? '已写入' : '已修改',
+        tag: name === 'write_file' ? '新建' : '已修改',
       });
     }
   }
@@ -82,11 +196,10 @@ function renderCodeLines(code, lang) {
   return lines.map((ln) => `<span class="code-line">${ln || ' '}</span>`).join('');
 }
 
-export function renderMarkdown(markdown) {
-  let text = String(markdown || '').replace(/\r\n/g, '\n');
+export function renderMarkdown(markdown, streaming = false) {
+  let text = streaming ? stabilizeStreamingMarkdown(markdown) : String(markdown || '').replace(/\r\n/g, '\n');
   if (!text.trim()) return '';
 
-  // Handle unclosed fenced code block while streaming
   const fenceCount = (text.match(/^```/gm) || []).length;
   if (fenceCount % 2 === 1) text += '\n```';
 
@@ -100,10 +213,12 @@ export function renderMarkdown(markdown) {
   let work = text.replace(/```([a-zA-Z0-9_+-]*)[ \t]*\n([\s\S]*?)```/g, (_, lang, code) => {
     const cleanCode = code.replace(/\n$/, '');
     const label = lang || 'text';
+    const lineCount = cleanCode ? cleanCode.split('\n').length : 0;
     const encoded = encodeURIComponent(cleanCode);
     return stash(
       `<div class="code-card">` +
-      `<div class="code-head">${svgIcon('fileCode', 'ic sm')}<span class="code-lang">${escapeHtml(label)}</span><span class="grow"></span>` +
+      `<div class="code-head"><span class="code-lang-pill">${svgIcon('fileCode', 'ic sm')}<span class="code-lang">${escapeHtml(label)}</span></span>` +
+      `<span class="code-meta">${lineCount} 行</span><span class="grow"></span>` +
       `<button type="button" class="code-copy" data-copy="${encoded}">${svgIcon('copy', 'ic sm')}<span>复制</span></button></div>` +
       `<div class="code-pre">${renderCodeLines(cleanCode, label)}</div></div>`
     );
@@ -113,6 +228,7 @@ export function renderMarkdown(markdown) {
     let s = escapeHtml(line);
     s = s.replace(/`([^`\n]+)`/g, '<code class="inline-code">$1</code>');
     s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    s = s.replace(/~~([^~]+)~~/g, '<del>$1</del>');
     s = s.replace(/(?<!\*)\*([^*\n]+)\*(?!\*)/g, '<em>$1</em>');
     s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, url) =>
       `<a href="${url}" data-open-link="${encodeURIComponent(url)}">${label}</a>`
@@ -131,7 +247,7 @@ export function renderMarkdown(markdown) {
     if (/^([-*_]){3,}$/.test(trimmed)) { out.push('<div class="md-divider"></div>'); i++; continue; }
     const h = /^(#{1,4})\s+(.+)$/.exec(trimmed);
     if (h) {
-      const level = Math.min(3, h[1].length);
+      const level = Math.min(4, h[1].length);
       out.push(`<h${level}>${inlineFormat(h[2])}</h${level}>`);
       i++;
       continue;
@@ -154,22 +270,32 @@ export function renderMarkdown(markdown) {
       out.push(`<ul>${items.join('')}</ul>`);
       continue;
     }
-    if (/^\d+\.\s+/.test(trimmed)) {
+    const olMatch = /^(\d+)\.\s+/.exec(trimmed);
+    if (olMatch) {
+      const startNum = Number(olMatch[1]) || 1;
       const items = [];
       while (i < lines.length && /^\d+\.\s+/.test(lines[i].trim())) {
         items.push(`<li>${inlineFormat(lines[i].trim().replace(/^\d+\.\s+/, ''))}</li>`);
         i++;
       }
-      out.push(`<ol>${items.join('')}</ol>`);
+      out.push(`<ol${startNum !== 1 ? ` start="${startNum}"` : ''}>${items.join('')}</ol>`);
       continue;
     }
     if (line.includes('|') && i + 1 < lines.length && /^\|?[\s:-]+\|[\s|:-]+$/.test(lines[i + 1].trim())) {
-      const parseRow = (r) => r.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => inlineFormat(c.trim()));
+      const parseRow = (r) => r.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
       const headers = parseRow(line);
+      const aligns = parseRow(lines[i + 1]).map((c) => {
+        if (c.startsWith(':') && c.endsWith(':')) return 'center';
+        if (c.endsWith(':')) return 'right';
+        return 'left';
+      });
       i += 2;
       const rows = [];
       while (i < lines.length && lines[i].includes('|') && lines[i].trim()) { rows.push(parseRow(lines[i])); i++; }
-      out.push(`<table><thead><tr>${headers.map((c) => `<th>${c}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`);
+      out.push(
+        `<div class="table-wrap"><table><thead><tr>${headers.map((c, idx) => `<th style="text-align:${aligns[idx] || 'left'}">${inlineFormat(c)}</th>`).join('')}</tr></thead>` +
+        `<tbody>${rows.map((r) => `<tr>${r.map((c, idx) => `<td style="text-align:${aligns[idx] || 'left'}">${inlineFormat(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
+      );
       continue;
     }
     const para = [];
@@ -192,105 +318,143 @@ export function renderMarkdown(markdown) {
   return out.join('\n').replace(/\u0001BLOCK_(\d+)\u0001/g, (_, idx) => blocks[Number(idx)] || '');
 }
 
-function renderThinkBlock(turn, turnKey, manualOpenState) {
-  const reasoning = String(turn.reasoning || '').trim();
-  if (!reasoning) return '';
-  const hasFinal = Boolean(contentToText(turn.final?.message?.content).trim());
-  const isThinkingNow = Boolean(turn.live && !hasFinal && !(turn.tools || []).some((t) => t.status === 'running'));
-  const key = `${turnKey}:think`;
-  const isOpen = manualOpenState.has(key) ? manualOpenState.get(key) : isThinkingNow;
-  const label = isThinkingNow ? '深度思考中…' : '已深度思考';
+// Apply subtle trailing ink-opacity gradient across the last ~20 visible characters of the active block ONLY
+function applyTrailingGradient(container, tailLen = 20) {
+  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      if (!node.nodeValue || !node.nodeValue.length) return NodeFilter.FILTER_REJECT;
+      if (node.parentElement?.closest('.code-card')) return NodeFilter.FILTER_REJECT;
+      return NodeFilter.FILTER_ACCEPT;
+    },
+  });
+  const textNodes = [];
+  let n;
+  while ((n = walker.nextNode())) textNodes.push(n);
+  if (!textNodes.length) return;
 
-  return (
-    `<div class="think-block ${isOpen ? 'is-open' : ''} ${isThinkingNow ? 'is-live' : ''}">` +
-    `<button type="button" class="think-head" data-toggle-key="${escapeHtml(key)}" aria-expanded="${isOpen}">` +
-    `${svgIcon('wave', 'ic sm')}<span>${escapeHtml(label)}</span>${svgIcon('chevronRight', 'ic sm think-chev')}` +
-    `</button>` +
-    `<div class="think-collapse"><div class="think-body"><div class="think-text">${escapeHtml(reasoning)}</div></div></div>` +
-    `</div>`
-  );
+  let remaining = tailLen;
+  let globalOffsetFromEnd = 0;
+
+  for (let i = textNodes.length - 1; i >= 0 && remaining > 0; i--) {
+    const tn = textNodes[i];
+    const str = tn.nodeValue;
+    const take = Math.min(str.length, remaining);
+    const keepPrefix = str.slice(0, str.length - take);
+    const tailStr = str.slice(str.length - take);
+
+    const frag = document.createDocumentFragment();
+    if (keepPrefix) frag.appendChild(document.createTextNode(keepPrefix));
+
+    const bandSize = 2;
+    for (let pos = 0; pos < tailStr.length; pos += bandSize) {
+      const piece = tailStr.slice(pos, pos + bandSize);
+      const distFromEnd = globalOffsetFromEnd + (tailStr.length - pos);
+      const ratio = Math.min(1, distFromEnd / tailLen);
+      const opacity = (0.14 + 0.86 * Math.pow(ratio, 0.85)).toFixed(2);
+      const span = document.createElement('span');
+      span.className = 'stream-tail-char';
+      span.style.opacity = opacity;
+      span.textContent = piece;
+      frag.appendChild(span);
+    }
+
+    tn.parentNode.replaceChild(frag, tn);
+    globalOffsetFromEnd += take;
+    remaining -= take;
+  }
 }
 
-function renderToolsStrip(turn, turnKey, manualOpenState) {
-  const tools = turn.tools || [];
-  if (!tools.length) return '';
-
-  const runningTool = tools.find((t) => t.status === 'running' || t.status === 'queued');
-  const doneCount = tools.filter((t) => t.status === 'completed' || t.status === 'returned').length;
-  const failedCount = tools.filter((t) => t.status === 'failed').length;
-  const totalMs = tools.reduce((sum, t) => sum + (Number(t.progress?.durationMs || t.result?.durationMs) || 0), 0);
-  const totalDur = formatDuration(totalMs);
-
-  const groupKey = `${turnKey}:tools`;
-  const isGroupOpen = manualOpenState.has(groupKey) ? manualOpenState.get(groupKey) : false;
-
-  let summaryLabel = '';
-  if (runningTool) {
-    const rName = TOOL_LABELS[runningTool.call?.function?.name] || runningTool.call?.function?.name || '工具';
-    summaryLabel = tools.length > 1 ? `正在${rName} (${doneCount + 1}/${tools.length})` : `正在${rName}`;
-  } else if (tools.length === 1) {
-    const t0 = tools[0];
-    const n0 = TOOL_LABELS[t0.call?.function?.name] || t0.call?.function?.name || '工具';
-    const a0 = t0.args?.path || t0.args?.command || t0.args?.query || t0.args?.url || '';
-    summaryLabel = a0 ? `${n0} · ${String(a0).trim().slice(0, 28)}` : `已${n0}`;
-  } else {
-    summaryLabel = `已执行 ${tools.length} 项操作`;
+// Zero-layout-shift block-level prose sync:
+// Never touches completed blocks (0..N-2); ONLY updates the active trailing block (N-1)!
+function syncProseBlocks(proseEl, nextHtml, applyWave) {
+  const tmp = document.createElement('div');
+  tmp.innerHTML = nextHtml;
+  const nextKids = Array.from(tmp.children);
+  if (applyWave && nextKids.length) {
+    applyTrailingGradient(nextKids[nextKids.length - 1], 20);
   }
+  while (proseEl.children.length > nextKids.length) {
+    proseEl.lastElementChild.remove();
+  }
+  for (let k = 0; k < nextKids.length; k++) {
+    const nextEl = nextKids[k];
+    const curEl = proseEl.children[k];
+    const isLast = k === nextKids.length - 1;
+    if (!curEl) {
+      proseEl.appendChild(nextEl);
+    } else if (curEl.tagName !== nextEl.tagName) {
+      proseEl.replaceChild(nextEl, curEl);
+    } else if (isLast) {
+      // Only patch the active streaming block
+      if (curEl.innerHTML !== nextEl.innerHTML) {
+        curEl.innerHTML = nextEl.innerHTML;
+      }
+    } else {
+      // Completed block: only fix if previous frame still carried trailing gradient spans
+      if (curEl.querySelector('.stream-tail-char') || curEl.textContent !== nextEl.textContent) {
+        curEl.innerHTML = nextEl.innerHTML;
+      }
+    }
+  }
+}
 
-  const rowsHtml = tools.map((tool, idx) => {
-    const name = tool.call?.function?.name || 'tool';
-    const args = tool.args || {};
-    const argPreview = args.path || args.command || args.query || args.url || args.action || '';
-    const st = tool.status || 'completed';
-    const isRunning = st === 'running' || st === 'queued';
-    const stepKey = `${turnKey}:tool:${idx}`;
-    const stdout = tool.progress?.stdout || tool.result?.stdout || '';
-    const stderr = tool.progress?.stderr || tool.result?.stderr || '';
-    const errText = tool.result?.error || '';
-    const hasDetails = Boolean((name === 'terminal' && args.command) || stdout || stderr || errText);
-    const isOpen = hasDetails && (manualOpenState.has(stepKey) ? manualOpenState.get(stepKey) : false);
-    const dur = formatDuration(tool.progress?.durationMs || tool.result?.durationMs);
-    const badgeClass = st === 'returned' ? 'completed' : st;
+function renderWorkflowCard(turn, turnKey, manualOpenState, elapsedLabel) {
+  const steps = buildWorkflowSteps(turn);
+  if (!steps.length) return '';
 
-    const detailParts = [];
-    if (name === 'terminal' && args.command) {
-      detailParts.push(`<div class="tool-code-pre">${escapeHtml(String(args.command).slice(0, 2000))}</div>`);
-    }
-    if (stdout) {
-      detailParts.push(`<div class="tool-code-pre">${escapeHtml(String(stdout).slice(-4000))}</div>`);
-    }
-    if (stderr) {
-      detailParts.push(`<div class="tool-code-pre is-err">${escapeHtml(String(stderr).slice(-2000))}</div>`);
-    }
-    if (errText) {
-      detailParts.push(`<div class="tool-err-line">${escapeHtml(errText)}</div>`);
-    }
+  const runningStep = steps.find((s) => s.status === 'running' || s.status === 'queued');
+  const failedCount = steps.filter((s) => s.status === 'failed').length;
+  const hasFinal = Boolean(contentToText(turn.final?.message?.content).trim());
+  const totalToolMs = (turn.tools || []).reduce((sum, t) => sum + (Number(t.progress?.durationMs || t.result?.durationMs) || 0), 0);
+  const durText = elapsedLabel || formatDuration(totalToolMs);
+
+  const wfKey = `${turnKey}:wf`;
+  const isLive = Boolean(runningStep);
+  // Auto-collapse smoothly the moment final prose starts (unless user explicitly pinned it open)
+  const isOpen = manualOpenState.has(wfKey) ? manualOpenState.get(wfKey) : (isLive && !hasFinal);
+
+  const headline = runningStep
+    ? runningStep.title
+    : (steps.length === 1 ? steps[0].title : `已完成 ${steps.length} 个步骤`);
+
+  const stepsHtml = steps.map((step) => {
+    const stepKey = `${turnKey}:step:${step.id}`;
+    const hasDetail = Boolean(step.detail);
+    const stepOpen = hasDetail && (manualOpenState.has(stepKey) ? manualOpenState.get(stepKey) : false);
+    const isRunning = step.status === 'running' || step.status === 'queued';
+    const isFailed = step.status === 'failed';
+    const dotHtml = isRunning
+      ? `<span class="wf-node is-running"></span>`
+      : isFailed
+        ? `<span class="wf-node is-failed"></span>`
+        : `<span class="wf-node is-done">${svgIcon('check', 'ic xs')}</span>`;
 
     return (
-      `<div class="tool-item ${isOpen ? 'is-open' : ''} ${isRunning ? 'is-live' : ''}">` +
-      `<button type="button" class="tool-row-head" ${hasDetails ? `data-toggle-key="${escapeHtml(stepKey)}"` : 'disabled'} aria-expanded="${isOpen}">` +
-      `${svgIcon(toolIconName(name), 'ic sm')}` +
-      `<span class="tool-row-name">${escapeHtml(TOOL_LABELS[name] || name)}</span>` +
-      (argPreview ? `<span class="tool-row-arg">${escapeHtml(String(argPreview).slice(0, 56))}</span>` : '<span class="grow"></span>') +
-      (dur ? `<span class="tool-row-dur">${escapeHtml(dur)}</span>` : '') +
-      `<span class="wf-badge ${escapeHtml(badgeClass)}">${escapeHtml(STATUS_LABELS[st] || st)}</span>` +
-      (hasDetails ? svgIcon('chevronRight', 'ic sm think-chev') : '') +
+      `<div class="wf-step ${stepOpen ? 'is-open' : ''} ${isRunning ? 'is-live' : ''}" data-step-id="${escapeHtml(step.id)}">` +
+      `<div class="wf-rail-col">${dotHtml}<span class="wf-rail-line"></span></div>` +
+      `<div class="wf-step-main">` +
+      `<button type="button" class="wf-step-head" ${hasDetail ? `data-toggle-key="${escapeHtml(stepKey)}"` : 'disabled'} aria-expanded="${stepOpen}">` +
+      (step.kind === 'tool' ? `<span class="wf-step-ic">${svgIcon(toolIconName(step.toolName), 'ic xs')}</span>` : '') +
+      `<span class="wf-step-title${isRunning ? ' is-shimmer' : ''}">${escapeHtml(step.title)}</span>` +
+      (step.dur ? `<span class="wf-step-dur">${escapeHtml(step.dur)}</span>` : '') +
+      (hasDetail ? svgIcon('chevronRight', 'ic xs think-chev') : '') +
       `</button>` +
-      (hasDetails ? `<div class="think-collapse"><div class="think-body"><div class="tool-row-detail">${detailParts.join('')}</div></div></div>` : '') +
-      `</div>`
+      (hasDetail
+        ? `<div class="think-collapse"><div class="think-body"><div class="wf-step-detail${step.isErr ? ' is-err' : ''}">${escapeHtml(step.detail)}</div></div></div>`
+        : '') +
+      `</div></div>`
     );
   }).join('');
 
   return (
-    `<div class="tool-group ${isGroupOpen ? 'is-open' : ''} ${runningTool ? 'is-live' : ''}">` +
-    `<button type="button" class="think-head tool-group-head" data-toggle-key="${escapeHtml(groupKey)}" aria-expanded="${isGroupOpen}">` +
-    `${svgIcon(runningTool ? toolIconName(runningTool.call?.function?.name) : 'layers', 'ic sm')}` +
-    `<span>${escapeHtml(summaryLabel)}</span>` +
-    (totalDur ? `<span class="tool-row-dur">${escapeHtml(totalDur)}</span>` : '') +
+    `<div class="wf-card ${isOpen ? 'is-open' : ''} ${isLive ? 'is-live' : ''}" data-wf-key="${escapeHtml(wfKey)}">` +
+    `<button type="button" class="wf-head" data-toggle-key="${escapeHtml(wfKey)}" aria-expanded="${isOpen}">` +
+    `<span class="wf-head-title${isLive ? ' is-shimmer' : ''}">${escapeHtml(headline)}</span>` +
+    `<span class="wf-head-meta">${durText ? escapeHtml(durText) : `${steps.length} 步`}</span>` +
     (failedCount ? `<span class="wf-badge failed">${failedCount} 失败</span>` : '') +
     `${svgIcon('chevronRight', 'ic sm think-chev')}` +
     `</button>` +
-    `<div class="think-collapse"><div class="think-body"><div class="tool-group-list">${rowsHtml}</div></div></div>` +
+    `<div class="think-collapse"><div class="think-body"><div class="wf-timeline">${stepsHtml}</div></div></div>` +
     `</div>`
   );
 }
@@ -304,8 +468,9 @@ function renderArtifactsPanel(turn) {
     `<div class="artifact-grid">` +
     artifacts.map((item) =>
       `<button type="button" class="artifact-chip" ${item.kind === 'file' ? `data-open-file="${encodeURIComponent(item.path)}"` : ''}>` +
-      `${svgIcon(item.kind === 'file' ? fileIconName(item.label) : 'terminal', 'ic sm')}` +
-      `<span class="artifact-name">${escapeHtml(item.label)}</span>` +
+      `<span class="artifact-ic">${svgIcon(item.kind === 'file' ? fileIconName(item.label) : 'terminal', 'ic sm')}</span>` +
+      `<span class="artifact-meta"><span class="artifact-name">${escapeHtml(item.label)}</span>` +
+      `<span class="artifact-sub">${escapeHtml(item.path)}</span></span>` +
       `<span class="artifact-tag">${escapeHtml(item.tag)}</span>` +
       `</button>`
     ).join('') +
@@ -320,12 +485,12 @@ function renderLinksPanel(markdownText) {
     `<section class="links-panel" aria-label="相关网页链接">` +
     links.map((item) => {
       let host = '';
-      try { host = new URL(item.url).hostname; } catch { host = item.url; }
+      try { host = new URL(item.url).hostname.replace(/^www\./, ''); } catch { host = item.url; }
       return (
         `<button type="button" class="link-card" data-open-link="${encodeURIComponent(item.url)}">` +
         `<span class="link-card-icon">${svgIcon('globe', 'ic sm')}</span>` +
         `<span class="link-card-info"><span class="link-card-title">${escapeHtml(item.title || host)}</span>` +
-        `<span class="link-card-url">${escapeHtml(item.url)}</span></span>` +
+        `<span class="link-card-url">${escapeHtml(host)}</span></span>` +
         `${svgIcon('external', 'ic sm')}` +
         `</button>`
       );
@@ -334,31 +499,150 @@ function renderLinksPanel(markdownText) {
   );
 }
 
-export function createChatView({ scrollEl, threadEl, scrollBtn, onCopy, onOpenFile, onOpenLink, onStarter }) {
+function groupQaPages(items) {
+  const pages = [];
+  let i = 0;
+  while (i < items.length) {
+    if (items[i].type === 'user') {
+      const pair = { user: items[i], assistant: null };
+      if (i + 1 < items.length && items[i + 1].type === 'assistant') {
+        pair.assistant = items[i + 1];
+        i += 2;
+      } else {
+        i += 1;
+      }
+      pages.push(pair);
+    } else {
+      pages.push({ user: null, assistant: items[i] });
+      i += 1;
+    }
+  }
+  return pages;
+}
+
+export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy, onOpenFile, onOpenLink, onStarter }) {
   const manualOpen = new Map();
+  const streamCursor = new Map(); // turnKey -> { shown, target, live }
+  const thinkTimers = new Map();  // turnKey -> { startedAt, finishedMs }
+  const perfMetrics = new Map();  // turnKey -> { startedAt, firstProseAt, finishedAt, chars }
+  let streamTickRaf = null;
+  let timerInterval = null;
   let lastSessionId = null;
-  let lastTurnSignatures = [];
-  let userPinnedUp = false;
+  let lastPageSignatures = [];
+  let lastPageCount = 0;
+
+  // Smart Auto-Scroll State Machine
+  let userDetached = false;
+  let lastScrollTop = 0;
+  let programmaticScrollUntil = 0;
   let rafId = null;
   let pendingRenderArgs = null;
+  let currentPageIndex = 0;
+
+  function setScrollButtonVisible(show) {
+    if (!scrollBtn) return;
+    const noticeVisible = !document.getElementById('chat-notice')?.hidden;
+    scrollBtn.hidden = !show || noticeVisible;
+  }
+
+  function followBottomIfAttached() {
+    if (userDetached) return;
+    const gap = scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight;
+    if (gap > 2) {
+      programmaticScrollUntil = performance.now() + 120;
+      scrollEl.scrollTop = scrollEl.scrollHeight - scrollEl.clientHeight;
+      lastScrollTop = scrollEl.scrollTop;
+    }
+  }
+
+  function updatePagerVisibility() {
+    const pages = Array.from(threadEl.querySelectorAll('.qa-page'));
+    if (!pagerEl) return;
+    if (pages.length < 2) {
+      pagerEl.hidden = true;
+      return;
+    }
+    const scrollTop = scrollEl.scrollTop + 48;
+    let activeIdx = 0;
+    for (let i = 0; i < pages.length; i++) {
+      if (pages[i].offsetTop <= scrollTop) activeIdx = i;
+    }
+    currentPageIndex = activeIdx;
+    pagerEl.hidden = false;
+    const countEl = pagerEl.querySelector('#pager-count');
+    const prevBtn = pagerEl.querySelector('#pager-prev');
+    const nextBtn = pagerEl.querySelector('#pager-next');
+    if (countEl) countEl.textContent = `${activeIdx + 1} / ${pages.length}`;
+    if (prevBtn) prevBtn.disabled = activeIdx <= 0;
+    if (nextBtn) nextBtn.disabled = activeIdx >= pages.length - 1;
+  }
+
+  function jumpToPage(idx) {
+    const pages = Array.from(threadEl.querySelectorAll('.qa-page'));
+    const target = pages[Math.max(0, Math.min(pages.length - 1, idx))];
+    if (!target) return;
+    userDetached = true;
+    programmaticScrollUntil = performance.now() + 450;
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  pagerEl?.addEventListener('click', (e) => {
+    if (e.target.closest('#pager-prev')) jumpToPage(currentPageIndex - 1);
+    else if (e.target.closest('#pager-next')) jumpToPage(currentPageIndex + 1);
+  });
+
+  // Immediately detach auto-scroll the moment user wheels or touch-drags upward
+  let touchStartY = null;
+  scrollEl.addEventListener('touchstart', (e) => {
+    if (e.touches && e.touches.length === 1) touchStartY = e.touches[0].clientY;
+  }, { passive: true });
+  scrollEl.addEventListener('touchmove', (e) => {
+    if (touchStartY != null && e.touches && e.touches.length === 1) {
+      const dy = e.touches[0].clientY - touchStartY;
+      if (dy > 10 && scrollEl.scrollTop > 0) {
+        userDetached = true;
+        setScrollButtonVisible(true);
+      }
+    }
+  }, { passive: true });
+  scrollEl.addEventListener('touchend', () => { touchStartY = null; }, { passive: true });
+
+  scrollEl.addEventListener('wheel', (e) => {
+    if (e.deltaY < 0) {
+      userDetached = true;
+      setScrollButtonVisible(true);
+    }
+  }, { passive: true });
 
   scrollEl.addEventListener('scroll', () => {
-    const gap = scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight;
-    userPinnedUp = gap > 96;
-    if (scrollBtn) scrollBtn.hidden = !userPinnedUp;
+    const curTop = scrollEl.scrollTop;
+    const gap = scrollEl.scrollHeight - curTop - scrollEl.clientHeight;
+    const isProgrammatic = performance.now() < programmaticScrollUntil;
+
+    if (!isProgrammatic && curTop < lastScrollTop - 6) {
+      // User manually scrolled upward: release auto-scroll lock immediately
+      userDetached = true;
+    } else if (gap <= 50) {
+      // User returned within bottom 50px threshold: re-engage lock cleanly
+      userDetached = false;
+    }
+    lastScrollTop = curTop;
+    setScrollButtonVisible(userDetached && gap > 50);
+    updatePagerVisibility();
   }, { passive: true });
 
   scrollBtn?.addEventListener('click', () => {
-    userPinnedUp = false;
+    userDetached = false;
+    programmaticScrollUntil = performance.now() + 450;
     scrollEl.scrollTo({ top: scrollEl.scrollHeight, behavior: 'smooth' });
-    scrollBtn.hidden = true;
+    setScrollButtonVisible(false);
   });
 
   threadEl.addEventListener('click', (event) => {
     const togBtn = event.target.closest('[data-toggle-key]');
     if (togBtn) {
       const key = togBtn.dataset.toggleKey;
-      const box = togBtn.closest('.think-block, .tool-group, .tool-item');
+      const box = togBtn.closest('.wf-card, .wf-step');
       if (box) {
         const next = !box.classList.contains('is-open');
         manualOpen.set(key, next);
@@ -371,10 +655,11 @@ export function createChatView({ scrollEl, threadEl, scrollBtn, onCopy, onOpenFi
     if (copyBtn) {
       const text = decodeURIComponent(copyBtn.dataset.copy || '');
       onCopy?.(text);
+      copyBtn.classList.add('is-copied');
       const label = copyBtn.querySelector('span');
       if (label) {
         label.textContent = '已复制';
-        setTimeout(() => { label.textContent = '复制'; }, 1200);
+        setTimeout(() => { label.textContent = '复制'; copyBtn.classList.remove('is-copied'); }, 1400);
       }
       return;
     }
@@ -383,128 +668,229 @@ export function createChatView({ scrollEl, threadEl, scrollBtn, onCopy, onOpenFi
       onOpenFile?.(decodeURIComponent(fileBtn.dataset.openFile || ''));
       return;
     }
+    const starterBtn = event.target.closest('[data-starter]');
+    if (starterBtn) {
+      onStarter?.(decodeURIComponent(starterBtn.dataset.starter || ''));
+      return;
+    }
     const linkBtn = event.target.closest('[data-open-link]');
     if (linkBtn) {
       event.preventDefault();
       onOpenLink?.(decodeURIComponent(linkBtn.dataset.openLink || ''));
-      return;
-    }
-    const starter = event.target.closest('[data-starter]');
-    if (starter) {
-      onStarter?.(starter.dataset.starter || '');
     }
   });
 
-  function renderTurnHtml(item, idx, sessionId) {
-    if (item.type === 'user') {
-      const t = formatTime(item.message?.createdAt);
-      const userText = contentToText(item.message?.content);
-      return `<article class="turn user">${t ? `<div class="turn-time">${t}</div>` : ''}<div class="user-bubble">${escapeHtml(userText)}</div></article>`;
+  // Quiet 100ms ticker for live thinking elapsed clock (in-place textContent only, zero layout shift)
+  function ensureTimerTicker() {
+    if (timerInterval) return;
+    timerInterval = setInterval(() => {
+      let anyLive = false;
+      for (const [turnKey, rec] of thinkTimers.entries()) {
+        if (rec.finishedMs != null) continue;
+        anyLive = true;
+        const metaEl = threadEl.querySelector(`.wf-card[data-wf-key="${CSS.escape(turnKey + ':wf')}"] .wf-head-meta`);
+        if (metaEl) {
+          metaEl.textContent = `${((Date.now() - rec.startedAt) / 1000).toFixed(1)}s`;
+        }
+      }
+      if (!anyLive) {
+        clearInterval(timerInterval);
+        timerInterval = null;
+      }
+    }, 100);
+  }
+
+  // 60fps smooth character-buffered ink flow (updates ONLY the active trailing block!)
+  function pumpStreamingWave() {
+    streamTickRaf = null;
+    let needMore = false;
+
+    for (const [turnKey, state] of streamCursor.entries()) {
+      const proseEl = threadEl.querySelector(`.assistant-prose[data-turn-key="${CSS.escape(turnKey)}"]`);
+      if (!proseEl) {
+        streamCursor.delete(turnKey);
+        continue;
+      }
+      const targetLen = state.target.length;
+      if (state.shown < targetLen) {
+        const backlog = targetLen - state.shown;
+        const step = state.live
+          ? Math.max(2, Math.min(12, Math.ceil(backlog * 0.20)))
+          : Math.max(8, Math.ceil(backlog * 0.45));
+        state.shown = Math.min(targetLen, state.shown + step);
+        const stillRevealing = state.live || state.shown < targetLen;
+        const html = renderMarkdown(state.target.slice(0, state.shown), stillRevealing);
+        syncProseBlocks(proseEl, html, stillRevealing);
+        followBottomIfAttached();
+        if (state.shown < targetLen || state.live) needMore = true;
+      } else if (!state.live) {
+        syncProseBlocks(proseEl, renderMarkdown(state.target, false), false);
+        proseEl.classList.remove('is-streaming');
+        streamCursor.delete(turnKey);
+      }
     }
 
-    const turnKey = `${sessionId || 's'}-t${idx}`;
-    const thinkHtml = renderThinkBlock(item, turnKey, manualOpen);
+    if (needMore && !streamTickRaf) {
+      streamTickRaf = requestAnimationFrame(pumpStreamingWave);
+    }
+  }
 
-    // Collect intermediate notes (assistant text emitted before/between tool calls) + final prose
+  function renderAssistantHtml(item, idx, sessionId) {
+    const turnKey = `${sessionId || 's'}-t${idx}`;
     const noteTexts = (item.notes || []).map((n) => contentToText(n.message?.content).trim()).filter(Boolean);
     const finalText = contentToText(item.final?.message?.content).trim();
     const combinedBody = finalText || noteTexts.join('\n\n');
+    const hasThinking = Boolean(String(item.reasoning || '').trim());
+    const hasTools = Boolean((item.tools || []).length);
+    const isRunningTool = (item.tools || []).some((t) => t.status === 'running' || t.status === 'queued');
+    const isThinkingNow = Boolean(item.live && hasThinking && !combinedBody && !isRunningTool);
 
-    const notesHtml = finalText && noteTexts.length
-      ? `<div class="assistant-notes">${noteTexts.map((t) => `<div class="assistant-prose is-note">${renderMarkdown(t)}</div>`).join('')}</div>`
-      : '';
-    const toolsHtml = renderToolsStrip(item, turnKey, manualOpen);
+    // Track crisp elapsed thinking time
+    let elapsedLabel = '';
+    if (hasThinking || hasTools) {
+      let rec = thinkTimers.get(turnKey);
+      if (!rec && item.live) {
+        rec = { startedAt: Date.now(), finishedMs: null };
+        thinkTimers.set(turnKey, rec);
+        ensureTimerTicker();
+      }
+      if (rec) {
+        if (!isThinkingNow && !isRunningTool && rec.finishedMs == null) {
+          rec.finishedMs = Date.now() - rec.startedAt;
+        }
+        const ms = rec.finishedMs != null ? rec.finishedMs : (Date.now() - rec.startedAt);
+        elapsedLabel = `${(ms / 1000).toFixed(1)}s`;
+      }
+    }
+
+    // Explicit turn state machine: thinking | working | streaming | done | error
+    const turnState = !item.live
+      ? (['failed', 'interrupted', 'cancelled'].includes(item.status) ? 'error' : 'done')
+      : isRunningTool ? 'working'
+      : combinedBody ? 'streaming'
+      : 'thinking';
+
+    const workflowHtml = renderWorkflowCard(item, turnKey, manualOpen, elapsedLabel);
+
+    let liveHeaderHtml = '';
+    if (item.live && !workflowHtml && !combinedBody) {
+      liveHeaderHtml =
+        `<div class="live-status-row">` +
+        `<span class="live-status-text is-shimmer">${escapeHtml(STATUS_LABELS[item.status] || '正在思考…')}</span>` +
+        `</div>`;
+    }
 
     let proseHtml = '';
     if (combinedBody) {
-      proseHtml = `<div class="assistant-prose">${renderMarkdown(combinedBody)}</div>`;
-    } else if (item.live) {
-      const statusText = STATUS_LABELS[item.status] || '正在生成…';
-      proseHtml = `<div class="assistant-pending"><span>${escapeHtml(statusText)}</span></div>`;
-    } else if (['failed', 'interrupted', 'cancelled'].includes(item.status) && !item.tools?.length) {
+      if (item.live) {
+        const prev = streamCursor.get(turnKey);
+        const shown = prev ? Math.min(prev.shown, combinedBody.length) : 0;
+        streamCursor.set(turnKey, { shown, target: combinedBody, live: true });
+        const initSlice = combinedBody.slice(0, Math.max(shown, Math.min(4, combinedBody.length)));
+        const tmp = document.createElement('div');
+        tmp.innerHTML = renderMarkdown(initSlice, true);
+        if (tmp.lastElementChild) applyTrailingGradient(tmp.lastElementChild, 20);
+        proseHtml = `<div class="assistant-prose is-streaming" data-turn-key="${escapeHtml(turnKey)}">${tmp.innerHTML}</div>`;
+      } else {
+        const prev = streamCursor.get(turnKey);
+        if (prev && prev.shown < combinedBody.length) {
+          prev.target = combinedBody;
+          prev.live = false;
+          proseHtml = `<div class="assistant-prose is-streaming" data-turn-key="${escapeHtml(turnKey)}">${renderMarkdown(combinedBody.slice(0, prev.shown), true)}</div>`;
+        } else {
+          streamCursor.delete(turnKey);
+          proseHtml = `<div class="assistant-prose" data-turn-key="${escapeHtml(turnKey)}">${renderMarkdown(combinedBody, false)}</div>`;
+        }
+      }
+    } else if (!item.live && ['failed', 'interrupted', 'cancelled'].includes(item.status) && !hasTools) {
       proseHtml = `<div class="assistant-pending">${escapeHtml(STATUS_LABELS[item.status] || '已停止')}</div>`;
     }
 
     const linksHtml = !item.live && combinedBody ? renderLinksPanel(combinedBody) : '';
     const artifactsHtml = renderArtifactsPanel(item);
-    const actionsHtml = !item.live && combinedBody
-      ? `<div class="reply-actions"><button type="button" class="reply-act-btn" data-copy="${encodeURIComponent(combinedBody)}">${svgIcon('copy', 'ic sm')}<span>复制</span></button></div>`
-      : '';
+    // Track unobtrusive TTFT & output throughput metrics
+    let perfText = '';
+    let pm = perfMetrics.get(turnKey);
+    if (!pm && item.live) {
+      pm = { startedAt: Date.now(), firstProseAt: null, finishedAt: null, chars: 0 };
+      perfMetrics.set(turnKey, pm);
+    }
+    if (pm) {
+      if (combinedBody && pm.firstProseAt == null) pm.firstProseAt = Date.now();
+      if (combinedBody) pm.chars = combinedBody.length;
+      if (!item.live && pm.finishedAt == null && pm.firstProseAt != null) pm.finishedAt = Date.now();
+      if (!item.live && pm.firstProseAt != null && pm.finishedAt != null) {
+        const ttftSec = Math.max(0.1, (pm.firstProseAt - pm.startedAt) / 1000);
+        const genSec = Math.max(0.2, (pm.finishedAt - pm.firstProseAt) / 1000);
+        const cps = Math.round(pm.chars / genSec);
+        perfText = `TTFT ${ttftSec.toFixed(1)}s${cps > 0 ? ` · ${cps} 字/s` : ''}`;
+      }
+    }
 
-    return `<article class="turn assistant">${thinkHtml}${notesHtml}${toolsHtml}${proseHtml}${linksHtml}${artifactsHtml}${actionsHtml}</article>`;
+    const modelLabel = item.final?.message?.model_label || '';
+    const metaRight = [perfText, modelLabel].filter(Boolean).join(' · ');
+
+    // Always reserve reply-actions slot (zero layout shift!) — hidden while live, glides in on done
+    const actionsVisible = !item.live && Boolean(combinedBody);
+    const actionsHtml =
+      `<div class="reply-actions${actionsVisible ? ' is-visible' : ''}" aria-hidden="${!actionsVisible}">` +
+      `<button type="button" class="reply-act-btn" data-copy="${encodeURIComponent(combinedBody || '')}" ${actionsVisible ? '' : 'tabindex="-1"'}>${svgIcon('copy', 'ic sm')}<span>复制</span></button>` +
+      (metaRight ? `<span class="reply-model-tag">${escapeHtml(metaRight)}</span>` : '') +
+      `</div>`;
+
+    return `<article class="turn assistant" data-state="${turnState}">${liveHeaderHtml}${workflowHtml}${proseHtml}${linksHtml}${artifactsHtml}${actionsHtml}</article>`;
   }
 
+  function renderPageHtml(page, idx, sessionId, isLatest) {
+    const userHtml = page.user
+      ? `<article class="turn user"><div class="user-bubble">${escapeHtml(contentToText(page.user.message?.content))}</div></article>`
+      : '';
+    const asstHtml = page.assistant ? renderAssistantHtml(page.assistant, idx, sessionId) : '';
+    return `<section class="qa-page${isLatest ? ' is-latest' : ''}" data-page-idx="${idx}">${userHtml}${asstHtml}</section>`;
+  }
 
-  // Gemini-style silky incremental prose patcher:
-  // Completed blocks stay untouched; new blocks fade in softly; growing paragraph appends fading chunks without touching earlier words.
-  function patchAssistantProse(existingProse, nextProse, isLive) {
-    if (!isLive) {
-      if (existingProse.innerHTML !== nextProse.innerHTML) {
-        existingProse.innerHTML = nextProse.innerHTML;
-      }
-      return;
+  function patchWorkflowCard(curCard, nextCard) {
+    curCard.classList.toggle('is-live', nextCard.classList.contains('is-live'));
+    const wfKey = nextCard.dataset.wfKey;
+    if (wfKey && !manualOpen.has(wfKey)) {
+      const wantOpen = nextCard.classList.contains('is-open');
+      curCard.classList.toggle('is-open', wantOpen);
+      curCard.querySelector('.wf-head')?.setAttribute('aria-expanded', String(wantOpen));
     }
-    const nextKids = Array.from(nextProse.children);
-    while (existingProse.children.length > nextKids.length) {
-      existingProse.lastElementChild.remove();
+    const curTitle = curCard.querySelector('.wf-head-title');
+    const nextTitle = nextCard.querySelector('.wf-head-title');
+    if (curTitle && nextTitle) {
+      curTitle.classList.toggle('is-shimmer', nextTitle.classList.contains('is-shimmer'));
+      if (curTitle.textContent !== nextTitle.textContent) curTitle.textContent = nextTitle.textContent;
     }
-    for (let k = 0; k < nextKids.length; k++) {
-      const nextEl = nextKids[k];
-      const curEl = existingProse.children[k];
-      if (!curEl) {
-        nextEl.classList.add('stream-block-in');
-        existingProse.appendChild(nextEl);
-        continue;
-      }
-      if (curEl.tagName !== nextEl.tagName) {
-        nextEl.classList.add('stream-block-in');
-        existingProse.replaceChild(nextEl, curEl);
-        continue;
-      }
-      const isLast = k === nextKids.length - 1;
-      if (!isLast) {
-        if (curEl.textContent !== nextEl.textContent || curEl.innerHTML !== nextEl.innerHTML) {
-          curEl.innerHTML = nextEl.innerHTML;
+    const curMeta = curCard.querySelector('.wf-head-meta');
+    const nextMeta = nextCard.querySelector('.wf-head-meta');
+    if (curMeta && nextMeta && curMeta.textContent !== nextMeta.textContent) curMeta.textContent = nextMeta.textContent;
+
+    const curList = curCard.querySelector('.wf-timeline');
+    const nextList = nextCard.querySelector('.wf-timeline');
+    if (!curList || !nextList) return;
+    const nextSteps = Array.from(nextList.children);
+    while (curList.children.length > nextSteps.length) curList.lastElementChild.remove();
+    for (let i = 0; i < nextSteps.length; i++) {
+      const nStep = nextSteps[i];
+      const cStep = curList.children[i];
+      if (!cStep) {
+        curList.appendChild(nStep.cloneNode(true));
+      } else {
+        cStep.classList.toggle('is-live', nStep.classList.contains('is-live'));
+        const cNode = cStep.querySelector('.wf-node');
+        const nNode = nStep.querySelector('.wf-node');
+        if (cNode && nNode && cNode.className !== nNode.className) cNode.replaceWith(nNode.cloneNode(true));
+        const cT = cStep.querySelector('.wf-step-title');
+        const nT = nStep.querySelector('.wf-step-title');
+        if (cT && nT) {
+          cT.classList.toggle('is-shimmer', nT.classList.contains('is-shimmer'));
+          if (cT.textContent !== nT.textContent) cT.textContent = nT.textContent;
         }
-        continue;
-      }
-      // Last (actively streaming) block: append only newly arrived trailing text as a fading span when plain text grows
-      const curText = curEl.textContent || '';
-      const nextText = nextEl.textContent || '';
-      const hasComplexInline = nextEl.querySelector('strong, em, code, a, br');
-      const curHasComplex = curEl.querySelector('strong, em, code, a, br');
-      if (curEl.tagName === 'P' && !hasComplexInline && !curHasComplex && nextText.startsWith(curText) && nextText.length > curText.length) {
-        const delta = nextText.slice(curText.length);
-        const span = document.createElement('span');
-        span.className = 'stream-chunk';
-        span.textContent = delta;
-        curEl.appendChild(span);
-      } else if (curEl.tagName === 'UL' || curEl.tagName === 'OL') {
-        const nextLis = Array.from(nextEl.children);
-        while (curEl.children.length > nextLis.length) curEl.lastElementChild.remove();
-        for (let j = 0; j < nextLis.length; j++) {
-          const nLi = nextLis[j];
-          const cLi = curEl.children[j];
-          if (!cLi) {
-            nLi.classList.add('stream-block-in');
-            curEl.appendChild(nLi);
-          } else if (j === nextLis.length - 1) {
-            const cT = cLi.textContent || '';
-            const nT = nLi.textContent || '';
-            if (!nLi.querySelector('strong, em, code, a') && !cLi.querySelector('strong, em, code, a') && nT.startsWith(cT) && nT.length > cT.length) {
-              const span = document.createElement('span');
-              span.className = 'stream-chunk';
-              span.textContent = nT.slice(cT.length);
-              cLi.appendChild(span);
-            } else if (cLi.innerHTML !== nLi.innerHTML) {
-              cLi.innerHTML = nLi.innerHTML;
-            }
-          } else if (cLi.innerHTML !== nLi.innerHTML) {
-            cLi.innerHTML = nLi.innerHTML;
-          }
-        }
-      } else if (curEl.innerHTML !== nextEl.innerHTML) {
-        curEl.innerHTML = nextEl.innerHTML;
+        const cD = cStep.querySelector('.wf-step-detail');
+        const nD = nStep.querySelector('.wf-step-detail');
+        if (cD && nD && cD.textContent !== nD.textContent) cD.textContent = nD.textContent;
       }
     }
   }
@@ -512,92 +898,179 @@ export function createChatView({ scrollEl, threadEl, scrollBtn, onCopy, onOpenFi
   function flushRender() {
     rafId = null;
     if (!pendingRenderArgs) return;
-    const { session, isActive, draft, toolOutput } = pendingRenderArgs;
+    const { session, isActive, draft, toolOutput, homeMeta } = pendingRenderArgs;
     pendingRenderArgs = null;
 
     const sessionId = session?.id || 'empty';
     const items = replyTurns(session, isActive, 0, draft, toolOutput);
+    const pages = groupQaPages(items);
 
-    if (!items.length) {
-      if (lastSessionId !== '__empty__') {
-        lastSessionId = '__empty__';
-        lastTurnSignatures = [];
+    if (!pages.length) {
+      const metaKey = homeMeta ? `${homeMeta.model || ''}|${homeMeta.effort || ''}|${homeMeta.search ? 1 : 0}` : '';
+      const emptySig = `__empty__:${metaKey}`;
+      if (lastSessionId !== emptySig) {
+        lastSessionId = emptySig;
+        lastPageSignatures = [];
+        lastPageCount = 0;
+        streamCursor.clear();
+        const hr = new Date().getHours();
+        const greeting = hr >= 5 && hr < 12
+          ? '早安，今天处理什么？'
+          : hr >= 12 && hr < 18
+            ? '下午好，从哪里开始？'
+            : hr >= 18
+              ? '晚上好，想推进什么？'
+              : '夜深了，需要协助什么？';
+        const statusParts = [
+          homeMeta?.model || 'DeepSeek',
+          homeMeta?.effort ? `思考 ${homeMeta.effort}` : '',
+          homeMeta?.search ? '联网' : '',
+        ].filter(Boolean);
+        const nibSvg =
+          `<svg class="home-nib" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">` +
+          `<path d="M12 3l6.5 8.5-4 8.5h-5l-4-8.5L12 3z"/><path d="M12 3v9"/><circle cx="12" cy="13.5" r="1.2" fill="currentColor" stroke="none"/></svg>`;
+        const starters = [
+          { icon: 'fileCode', title: '代码排查', sub: '定位报错、重构与性能分析', prompt: '帮我排查这段代码的问题并给出精简重构方案：' },
+          { icon: 'globe', title: '联网调研', sub: '检索最新资料并对比方案', prompt: '帮我联网调研并对比以下方案的核心差异：' },
+          { icon: 'terminal', title: '终端与文件', sub: '查看目录、日志与脚本状态', prompt: '帮我检查当前工作区目录并排查最近日志：' },
+          { icon: 'layers', title: '深度拆解', sub: '梳理逻辑、架构与执行清单', prompt: '帮我系统拆解以下问题并给出分步执行方案：' },
+        ];
         threadEl.innerHTML =
-          `<section class="chat-empty">` +
-          `<div class="empty-mark">${svgIcon('brand', 'ic lg')}</div>` +
-          `<h1>Inkvoy 本机工作台</h1>` +
-          `<p>本机直连执行 · 随时暂停即刻继续</p>` +
-          `<div class="starter-grid">` +
-          `<button type="button" class="starter-btn" data-starter="检查当前项目目录结构并总结核心模块">${svgIcon('folder', 'ic')}<span>查看项目结构</span></button>` +
-          `<button type="button" class="starter-btn" data-starter="运行本机环境检测并列出可用命令">${svgIcon('terminal', 'ic')}<span>本机环境检测</span></button>` +
-          `<button type="button" class="starter-btn" data-starter="帮我排查并修复代码中的异步竞态与内存泄漏">${svgIcon('fileCode', 'ic')}<span>代码缺陷排查</span></button>` +
-          `<button type="button" class="starter-btn" data-starter="搜索最新的 Android WebView 性能优化方案并整理链接">${svgIcon('globe', 'ic')}<span>联网检索资料</span></button>` +
-          `</div></section>`;
+          `<section class="chat-empty home-canvas">` +
+          `<div class="home-head">` +
+          `<div class="home-status-pill">${nibSvg}<span>${escapeHtml(statusParts.join(' · '))}</span></div>` +
+          `<h1 class="home-title">${escapeHtml(greeting)}</h1>` +
+          `<div class="home-rule"></div>` +
+          `</div>` +
+          `<div class="home-grid">` +
+          starters.map((st) =>
+            `<button type="button" class="home-card" data-starter="${encodeURIComponent(st.prompt)}">` +
+            `<span class="home-card-ic">${svgIcon(st.icon, 'ic sm')}</span>` +
+            `<span class="home-card-title">${escapeHtml(st.title)}</span>` +
+            `<span class="home-card-sub">${escapeHtml(st.sub)}</span>` +
+            `</button>`
+          ).join('') +
+          `</div>` +
+          `</section>`;
+        if (pagerEl) pagerEl.hidden = true;
       }
       return;
     }
 
-    if (sessionId !== lastSessionId) {
+    const sessionChanged = sessionId !== lastSessionId;
+    if (sessionChanged) {
       lastSessionId = sessionId;
-      lastTurnSignatures = [];
+      lastPageSignatures = [];
+      lastPageCount = 0;
+      userDetached = false;
+      streamCursor.clear();
       threadEl.replaceChildren();
     }
 
-    while (threadEl.children.length > items.length) {
+    const addedNewPage = pages.length > lastPageCount && !sessionChanged;
+    lastPageCount = pages.length;
+
+    while (threadEl.children.length > pages.length) {
       threadEl.lastElementChild.remove();
-      lastTurnSignatures.pop();
+      lastPageSignatures.pop();
     }
 
-    for (let i = 0; i < items.length; i++) {
-      const item = items[i];
+    for (let i = 0; i < pages.length; i++) {
+      const page = pages[i];
+      const isLatest = i === pages.length - 1;
+      const a = page.assistant;
       const sig = JSON.stringify([
-        item.type,
-        item.live,
-        item.status,
-        contentToText(item.message?.content).length,
-        contentToText(item.final?.message?.content).length,
-        (item.notes || []).map((n) => contentToText(n.message?.content).length),
-        item.reasoning?.length || 0,
-        (item.tools || []).map((t) => [t.call?.id, t.status, t.progress?.stdout?.length || 0, t.result?.stdout?.length || 0]),
+        isLatest,
+        contentToText(page.user?.message?.content).length,
+        a?.live || false,
+        a?.status || '',
+        contentToText(a?.final?.message?.content).length,
+        (a?.notes || []).map((n) => contentToText(n.message?.content).length),
+        a?.reasoning?.length || 0,
+        (a?.tools || []).map((t) => [t.call?.id, t.status, t.progress?.stdout?.length || 0, t.result?.stdout?.length || 0]),
       ]);
-      if (sig === lastTurnSignatures[i] && threadEl.children[i]) continue;
-      lastTurnSignatures[i] = sig;
-      const html = renderTurnHtml(item, i, sessionId);
+      if (sig === lastPageSignatures[i] && threadEl.children[i]) continue;
+      lastPageSignatures[i] = sig;
+
+      const html = renderPageHtml(page, i, sessionId, isLatest);
       const wrap = document.createElement('div');
       wrap.innerHTML = html;
-      const nextNode = wrap.firstElementChild;
-      const existing = threadEl.children[i];
-      if (existing && existing.className === nextNode.className) {
-        const curProse = existing.querySelector(':scope > .assistant-prose');
-        const nextProse = nextNode.querySelector(':scope > .assistant-prose');
-        if (item.type === 'assistant' && curProse && nextProse && existing.children.length === nextNode.children.length) {
-          // Sync non-prose siblings (think/tools) only when changed, and smoothly patch prose in-place
-          for (let c = 0; c < nextNode.children.length; c++) {
-            const curChild = existing.children[c];
-            const nextChild = nextNode.children[c];
-            if (curChild === curProse && nextChild === nextProse) {
-              patchAssistantProse(curProse, nextProse, Boolean(item.live));
-            } else if (curChild.outerHTML !== nextChild.outerHTML) {
-              existing.replaceChild(nextChild.cloneNode(true), curChild);
+      const nextPage = wrap.firstElementChild;
+      const existingPage = threadEl.children[i];
+
+      if (existingPage && existingPage.classList.contains('qa-page')) {
+        existingPage.classList.toggle('is-latest', isLatest);
+        const curAsst = existingPage.querySelector(':scope > .turn.assistant');
+        const nextAsst = nextPage.querySelector(':scope > .turn.assistant');
+        if (curAsst && nextAsst) {
+          curAsst.dataset.state = nextAsst.dataset.state || 'done';
+          const sameShape =
+            curAsst.children.length === nextAsst.children.length &&
+            Array.from(curAsst.children).every((el, k) => el.classList[0] === nextAsst.children[k].classList[0]);
+          if (sameShape) {
+            for (let c = 0; c < nextAsst.children.length; c++) {
+              const curChild = curAsst.children[c];
+              const nextChild = nextAsst.children[c];
+              if (curChild.classList.contains('wf-card')) {
+                patchWorkflowCard(curChild, nextChild);
+              } else if (curChild.classList.contains('assistant-prose')) {
+                const tk = nextChild.dataset.turnKey;
+                if (!streamCursor.has(tk)) {
+                  syncProseBlocks(curChild, nextChild.innerHTML, false);
+                }
+              } else if (curChild.classList.contains('reply-actions')) {
+                curChild.className = nextChild.className;
+                curChild.setAttribute('aria-hidden', nextChild.getAttribute('aria-hidden') || 'false');
+                if (curChild.innerHTML !== nextChild.innerHTML) curChild.innerHTML = nextChild.innerHTML;
+              } else if (curChild.classList.contains('live-status-row')) {
+                const cT = curChild.querySelector('.live-status-text');
+                const nT = nextChild.querySelector('.live-status-text');
+                if (cT && nT && cT.textContent !== nT.textContent) cT.textContent = nT.textContent;
+              } else if (curChild.outerHTML !== nextChild.outerHTML) {
+                curAsst.replaceChild(nextChild.cloneNode(true), curChild);
+              }
             }
+          } else {
+            curAsst.replaceWith(nextAsst);
           }
         } else {
-          existing.innerHTML = nextNode.innerHTML;
+          existingPage.innerHTML = nextPage.innerHTML;
         }
-      } else if (existing) {
-        threadEl.replaceChild(nextNode, existing);
+      } else if (existingPage) {
+        threadEl.replaceChild(nextPage, existingPage);
       } else {
-        threadEl.appendChild(nextNode);
+        threadEl.appendChild(nextPage);
       }
     }
 
-    if (!userPinnedUp) {
-      scrollEl.scrollTop = scrollEl.scrollHeight;
+    if (streamCursor.size > 0 && !streamTickRaf) {
+      streamTickRaf = requestAnimationFrame(pumpStreamingWave);
     }
+
+    if (addedNewPage) {
+      userDetached = false;
+      setScrollButtonVisible(false);
+      const latestEl = threadEl.lastElementChild;
+      if (latestEl) {
+        programmaticScrollUntil = performance.now() + 450;
+        requestAnimationFrame(() => latestEl.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+      }
+    } else if (sessionChanged) {
+      userDetached = false;
+      setScrollButtonVisible(false);
+      const latestEl = threadEl.lastElementChild;
+      if (latestEl) {
+        programmaticScrollUntil = performance.now() + 200;
+        requestAnimationFrame(() => latestEl.scrollIntoView({ behavior: 'auto', block: 'start' }));
+      }
+    } else if (isActive) {
+      followBottomIfAttached();
+    }
+    updatePagerVisibility();
   }
 
-  function render(session, isActive, draft, toolOutput) {
-    pendingRenderArgs = { session, isActive, draft, toolOutput };
+  function render(session, isActive, draft, toolOutput, homeMeta) {
+    pendingRenderArgs = { session, isActive, draft, toolOutput, homeMeta };
     if (!rafId) rafId = requestAnimationFrame(flushRender);
   }
 

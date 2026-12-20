@@ -30,6 +30,16 @@ export function initStudio({ client, native, providers, agentTools, extensions }
   } catch {}
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   initOceanBackground(document.getElementById('ocean-canvas'));
+  requestAnimationFrame(() => {
+    const splash = document.getElementById('app-splash');
+    root.classList.add('is-ready');
+    if (splash) {
+      setTimeout(() => {
+        splash.classList.add('is-leaving');
+        setTimeout(() => splash.remove(), 520);
+      }, 420);
+    }
+  });
 
   const uiAct = (action, arg = {}) => globalThis.NativeBridge?.uiAction?.(action, JSON.stringify(arg));
 
@@ -75,6 +85,13 @@ export function initStudio({ client, native, providers, agentTools, extensions }
 
     <main class="pages">
       <section class="page active" id="page-chat">
+        <div class="qa-pager-bar" id="qa-pager" hidden>
+          <div class="qa-pager">
+            <button type="button" class="pager-btn" id="pager-prev" aria-label="上一页">${svgIcon('chevronUp', 'ic sm')}</button>
+            <span class="pager-count" id="pager-count">1 / 1</span>
+            <button type="button" class="pager-btn" id="pager-next" aria-label="下一页">${svgIcon('chevronDown', 'ic sm')}</button>
+          </div>
+        </div>
         <div class="chat-scroll" id="chat-scroll"><div class="chat-thread" id="chat-thread"></div></div>
         <div class="notice-bar" id="chat-notice" hidden>
           ${svgIcon('alert', 'ic sm')}<span class="grow" id="chat-notice-text"></span>
@@ -86,18 +103,27 @@ export function initStudio({ client, native, providers, agentTools, extensions }
           <div class="tool-popover" id="tools-sheet" role="menu">
             <button type="button" class="tool-pop-item selected" id="toggle-agent">${svgIcon('layers', 'ic sm')}<span>Agent 模式</span><span class="micro-switch"></span></button>
             <button type="button" class="tool-pop-item" id="toggle-thinking">${svgIcon('wave', 'ic sm')}<span>深度思考</span><span class="micro-switch"></span></button>
+            <div class="effort-row" id="effort-picker" role="group" aria-label="思考强度">
+              <span class="effort-label">思考强度</span>
+              <div class="effort-pills">
+                <button type="button" class="effort-chip" data-effort="none">关</button>
+                <button type="button" class="effort-chip" data-effort="low">低</button>
+                <button type="button" class="effort-chip" data-effort="medium">中</button>
+                <button type="button" class="effort-chip" data-effort="high">高</button>
+              </div>
+            </div>
+            <button type="button" class="tool-pop-item" id="sheet-search">${svgIcon('search', 'ic sm')}<span>联网搜索</span><span class="ctx-badge-pct" id="pop-search-tag">原生</span><span class="micro-switch"></span></button>
             <div class="tool-pop-sep"></div>
             <button type="button" class="tool-pop-item" id="btn-attach">${svgIcon('paperclip', 'ic sm')}<span>导入文件</span></button>
             <button type="button" class="tool-pop-item" id="sheet-browser">${svgIcon('globe', 'ic sm')}<span>DeepSeek 浏览器</span></button>
             <button type="button" class="tool-pop-item" id="sheet-computer">${svgIcon('eye', 'ic sm')}<span>虚拟桌面 / 预览</span></button>
-            <button type="button" class="tool-pop-item" id="sheet-search">${svgIcon('search', 'ic sm')}<span>联网搜索</span></button>
             <button type="button" class="tool-pop-item" id="sheet-compact">${svgIcon('refresh', 'ic sm')}<span>上下文管理</span><span class="ctx-badge-pct" id="pop-ctx-pct">0%</span></button>
             <button type="button" class="tool-pop-item" id="sheet-files">${svgIcon('folder', 'ic sm')}<span>文件管理</span></button>
             <button type="button" class="tool-pop-item" id="sheet-terminal">${svgIcon('terminal', 'ic sm')}<span>本机终端</span></button>
           </div>
           <form class="composer-box" id="chat-form">
             <button type="button" class="composer-lead-btn" id="btn-tools-sheet" aria-label="工具与模式">${svgIcon('plus', 'ic sm')}</button>
-            <textarea class="composer-input" id="chat-input" rows="1" placeholder="发消息给 Inkvoy…"></textarea>
+            <textarea class="composer-input" id="chat-input" rows="1" placeholder="" aria-label="输入消息"></textarea>
             <button type="submit" class="send-btn" id="btn-send" aria-label="发送">${svgIcon('send', 'ic sm')}</button>
           </form>
         </div>
@@ -270,6 +296,7 @@ export function initStudio({ client, native, providers, agentTools, extensions }
     scrollEl: $('chat-scroll'),
     threadEl: $('chat-thread'),
     scrollBtn: $('btn-scroll-bottom'),
+    pagerEl: $('qa-pager'),
     onCopy: (text) => {
       if (globalThis.NativeBridge?.uiAction) uiAct('copy-text', { text });
       else navigator.clipboard?.writeText(text).catch(() => {});
@@ -278,6 +305,14 @@ export function initStudio({ client, native, providers, agentTools, extensions }
     onOpenFile: (path) => {
       navigate('files');
       void fileManager.openFile(path);
+    },
+    onStarter: (promptText) => {
+      const inp = $('chat-input');
+      if (!inp) return;
+      inp.value = promptText;
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+      inp.focus();
+      inp.setSelectionRange(inp.value.length, inp.value.length);
     },
     onOpenLink: (url) => {
       if (globalThis.NativeBridge?.uiAction) uiAct('open-link', { url });
@@ -387,7 +422,7 @@ export function initStudio({ client, native, providers, agentTools, extensions }
     const s = client.current();
     const isActive = Boolean(state.active && state.active === s?.id);
 
-    $('top-title').textContent = s?.title || 'Inkvoy';
+    $('top-title').textContent = (s?.messages?.length && s?.title) ? s.title : 'Inkvoy';
 
     const sendBtn = $('btn-send');
     sendBtn.classList.toggle('is-stop', isActive);
@@ -398,26 +433,53 @@ export function initStudio({ client, native, providers, agentTools, extensions }
 
     const notice = s?.notice || state.storage?.error || '';
     $('chat-notice').hidden = !notice;
+    if (notice && $('btn-scroll-bottom')) $('btn-scroll-bottom').hidden = true;
     $('chat-notice').classList.toggle('is-error', s?.status === 'failed');
     $('chat-notice-text').textContent = notice;
     $('btn-notice-browser').hidden = !/登录|浏览器|DeepSeek/i.test(notice);
     $('btn-retry').hidden = isActive || s?.status === 'completed';
 
+    const curEffort = s?.settings?.reasoningEffort && s.settings.reasoningEffort !== 'auto'
+      ? s.settings.reasoningEffort
+      : (s?.settings?.thinking ? 'high' : 'none');
+    const effortLabels = { none: '关', off: '关', low: '低', medium: '中', high: '高' };
     $('toggle-agent').classList.toggle('selected', s?.settings?.agent !== false);
-    $('toggle-thinking').classList.toggle('selected', Boolean(s?.settings?.thinking));
+    $('toggle-thinking').classList.toggle('selected', curEffort !== 'none' && curEffort !== 'off');
+    $('sheet-search').classList.toggle('selected', s?.settings?.search !== false);
+    const searchTag = $('pop-search-tag');
+    if (searchTag) searchTag.textContent = providers.hasDeepSeekSearch?.() ? 'API 原生' : '网页搜索';
+    const quickLbl = $('effort-quick-label');
+    if (quickLbl) quickLbl.textContent = `思考: ${effortLabels[curEffort] || curEffort}`;
+    $('btn-effort-quick')?.classList.toggle('is-active', curEffort !== 'none' && curEffort !== 'off');
+    root.querySelectorAll('#effort-picker .effort-chip').forEach((chip) => {
+      chip.classList.toggle('selected', chip.dataset.effort === curEffort);
+    });
+    const curProv = providers.current?.();
+    const modelPill = $('composer-model-pill');
+    if (modelPill) modelPill.textContent = curProv ? (curProv.model || curProv.name || 'API') : 'DeepSeek';
 
+    // Only show sessions with at least 1 sent message in the sidebar history!
+    const visibleSessions = state.sessions.filter((item) => Array.isArray(item.messages) && item.messages.length > 0);
     const listEl = $('session-list');
-    listEl.replaceChildren(...state.sessions.map((item) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'session-item' + (item.id === state.selected ? ' selected' : '');
-      btn.innerHTML = `<span>${escapeHtml(item.title || '新对话')}</span>`;
-      btn.onclick = () => { client.select(item.id); document.body.classList.remove('sidebar-open'); navigate('chat'); };
-      return btn;
-    }));
+    if (!visibleSessions.length) {
+      listEl.innerHTML = '<div class="session-empty">发送消息后自动记录对话</div>';
+    } else {
+      listEl.replaceChildren(...visibleSessions.map((item) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'session-item' + (item.id === state.selected ? ' selected' : '');
+        btn.innerHTML = `<span>${escapeHtml(item.title || '新对话')}</span>`;
+        btn.onclick = () => { client.select(item.id); document.body.classList.remove('sidebar-open'); navigate('chat'); };
+        return btn;
+      }));
+    }
 
     if (activePage === 'chat') {
-      chatView.render(s, isActive, state.draft, state.toolOutput);
+      chatView.render(s, isActive, state.draft, state.toolOutput, {
+        model: curProv ? (curProv.model || curProv.name || 'API') : 'DeepSeek',
+        effort: effortLabels[curEffort] || curEffort,
+        search: s?.settings?.search !== false,
+      });
     }
   }
 
@@ -472,7 +534,23 @@ export function initStudio({ client, native, providers, agentTools, extensions }
   $('sheet-terminal').addEventListener('click', () => { closeToolPop(); navigate('terminal'); });
 
   $('toggle-agent').addEventListener('click', () => { const s = client.current() || client.create(); client.settings({ agent: !s.settings.agent }); });
-  $('toggle-thinking').addEventListener('click', () => { const s = client.current() || client.create(); client.settings({ thinking: !s.settings.thinking }); });
+  const setEffort = (level) => {
+    const s = client.current() || client.create();
+    const on = level !== 'none' && level !== 'off';
+    client.settings({ thinking: on, reasoningEffort: level });
+  };
+  $('toggle-thinking').addEventListener('click', () => {
+    const s = client.current() || client.create();
+    const nextOn = !s.settings.thinking;
+    setEffort(nextOn ? (s.settings.reasoningEffort && s.settings.reasoningEffort !== 'none' && s.settings.reasoningEffort !== 'auto' ? s.settings.reasoningEffort : 'high') : 'none');
+  });
+  root.querySelectorAll('#effort-picker .effort-chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      setEffort(chip.dataset.effort || 'none');
+      toast(`思考强度：${chip.textContent}`);
+    });
+  });
+
   $('btn-attach').addEventListener('click', () => { closeToolPop(); uiAct('import-file', { project: getProject() }); });
   $('btn-retry').addEventListener('click', () => void client.resume().catch((e) => toast(e.message)));
 
