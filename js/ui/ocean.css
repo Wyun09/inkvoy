@@ -3158,9 +3158,17 @@ html, body {
   gap: 6px;
 }
 .turn-step.has-divider {
-  margin-top: 16px;
-  padding-top: 16px;
+  margin-top: 14px;
+  padding-top: 14px;
   border-top: 1px solid var(--border);
+}
+.turn-step.is-tool-batch {
+  margin-top: 0;
+  margin-bottom: 6px;
+}
+.turn-step.is-tool-batch.after-prose {
+  margin-top: 4px;
+  margin-bottom: 2px;
 }
 .turn-step .assistant-prose > :last-child {
   margin-bottom: 4px !important;

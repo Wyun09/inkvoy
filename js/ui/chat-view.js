@@ -435,7 +435,7 @@ function renderStepToolsSummary(tools, groupKey, manualOpenState) {
   }).join('');
 
   return (
-    `<div class="step-tools-quiet ${isOpen ? 'is-open' : ''} ${isLive ? 'is-live' : ''} ${hasFailed ? 'is-err' : ''}" data-group-key="${escapeHtml(groupKey)}">` +
+    `<div class="step-tools-quiet ${isOpen ? 'is-open' : ''} ${isLive ? 'is-live' : ''}" data-group-key="${escapeHtml(groupKey)}">` +
     `<button type="button" class="step-tools-head" data-toggle-key="${escapeHtml(groupKey)}" aria-expanded="${isOpen}">` +
     (isLive ? brandActivityMarkSvg(true) : '') +
     (isLive
@@ -767,75 +767,111 @@ export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy,
     const stepTitles = session?.stepTitles || {};
     const msgTotalCount = session?.messages?.length || 0;
 
-    // Build chronological steps: each assistant message renders [Thinking] -> [Prose] -> [Pure-text Tools Summary]
-    const stepHtmlParts = [];
+    // 1. Collect ONE unified top thinking/activity header (never duplicated or split across tool rounds!)
+    const reasoningParts = [];
+    let latestAiTitle = '';
+    const rawVisibleTools = [];
+
+    // 2. Group chronological messages into prose-delimited chunks:
+    // Consecutive thinking/tool rounds with NO prose between them merge into ONE tool group!
+    // A split ONLY happens after the AI actually streams/outputs prose text.
+    const chunks = []; // { type: 'tools', tools: [] } | { type: 'prose', text, isDraft, mIdx }
     const allProseTexts = [];
-    let anyThinkingLive = false;
-    let anyToolLive = false;
     let anyProseLive = false;
 
     messages.forEach((msgItem, mIdx) => {
       const msg = msgItem.message || {};
       const isDraft = msgItem.key === 'draft';
-      const stepKey = `${turnKey}:step:${mIdx}`;
-      const streamKey = `${turnKey}:seg:${mIdx}`;
       const titleLookupKey = isDraft ? `draft:${msgTotalCount}` : msgItem.key;
 
-      // Extract tools belonging ONLY to this step (exclude internal report_status)
+      const rawReasoning = String(msg.reasoning_content || '').trim();
+      if (rawReasoning) reasoningParts.push(rawReasoning);
+
       const rawCalls = msg.tool_calls || [];
-      let explicitStatusTitle = '';
-      const stepTools = [];
+      const msgTools = [];
       for (const c of rawCalls) {
         if (c?.function?.name === 'report_status') {
           try {
             const parsed = JSON.parse(c.function.arguments || '{}');
-            if (parsed?.title) explicitStatusTitle = String(parsed.title).trim();
+            if (parsed?.title) latestAiTitle = String(parsed.title).trim();
           } catch {}
           continue;
         }
         const matched = c?.id ? toolById.get(c.id) : null;
-        if (matched) stepTools.push(matched);
+        if (matched) {
+          msgTools.push(matched);
+          rawVisibleTools.push(matched);
+        }
       }
 
-      const rawReasoning = String(msg.reasoning_content || '').trim();
+      if (stepTitles[titleLookupKey]) {
+        latestAiTitle = stepTitles[titleLookupKey];
+      }
+
       const bodyText = contentToText(msg.content).trim();
-      if (bodyText) allProseTexts.push(bodyText);
-
-      const hasRunningStepTool = stepTools.some((t) => t.status === 'running' || t.status === 'queued');
-      if (hasRunningStepTool) anyToolLive = true;
-
-      const isThinkingNow = Boolean(item.live && isDraft && !bodyText && !hasRunningStepTool);
-      if (isThinkingNow) anyThinkingLive = true;
-
-      const aiTitle = explicitStatusTitle || stepTitles[titleLookupKey] || '';
-
-      // Track elapsed thinking time per step
-      const thinkKey = `${stepKey}:think`;
-      let elapsedLabel = '';
-      if (rawReasoning || isThinkingNow) {
-        let rec = thinkTimers.get(thinkKey);
-        if (!rec && isThinkingNow) {
-          rec = { startedAt: Date.now(), finishedMs: null };
-          thinkTimers.set(thinkKey, rec);
-          ensureTimerTicker();
-        }
-        if (rec) {
-          if (!isThinkingNow && rec.finishedMs == null) {
-            rec.finishedMs = Date.now() - rec.startedAt;
-          }
-          const ms = rec.finishedMs != null ? rec.finishedMs : (Date.now() - rec.startedAt);
-          elapsedLabel = `${(ms / 1000).toFixed(1)}s`;
-        }
+      if (bodyText) {
+        allProseTexts.push(bodyText);
+        if (item.live && isDraft) anyProseLive = true;
+        chunks.push({ type: 'prose', text: bodyText, isDraft, mIdx });
       }
 
-      const thinkingHtml = renderStepThinking(rawReasoning, aiTitle, isThinkingNow, thinkKey, manualOpen, elapsedLabel);
+      if (msgTools.length) {
+        const lastChunk = chunks[chunks.length - 1];
+        if (lastChunk && lastChunk.type === 'tools') {
+          lastChunk.tools.push(...msgTools);
+        } else {
+          chunks.push({ type: 'tools', tools: [...msgTools] });
+        }
+      }
+    });
 
-      // Independent per-segment streaming state
-      let proseHtml = '';
-      if (bodyText) {
-        const segLive = Boolean(item.live && isDraft);
+    const combinedReasoning = reasoningParts.join('\n\n');
+    const anyToolLive = rawVisibleTools.some((t) => t.status === 'running' || t.status === 'queued');
+    const isThinkingNow = Boolean(item.live && !anyProseLive && (combinedReasoning || anyToolLive || latestAiTitle));
+
+    // Single unified top thinking/activity timer
+    const topThinkKey = `${turnKey}:top-think`;
+    let elapsedLabel = '';
+    if (combinedReasoning || rawVisibleTools.length || latestAiTitle || item.live) {
+      let rec = thinkTimers.get(topThinkKey);
+      if (!rec && item.live) {
+        rec = { startedAt: Date.now(), finishedMs: null };
+        thinkTimers.set(topThinkKey, rec);
+        ensureTimerTicker();
+      }
+      if (rec) {
+        if (!item.live && rec.finishedMs == null) {
+          rec.finishedMs = Date.now() - rec.startedAt;
+        }
+        const ms = rec.finishedMs != null ? rec.finishedMs : (Date.now() - rec.startedAt);
+        elapsedLabel = `${(ms / 1000).toFixed(1)}s`;
+      }
+    }
+
+    const showTopHeader = Boolean(combinedReasoning || latestAiTitle || (item.live && !anyProseLive));
+    const topHeaderHtml = showTopHeader
+      ? renderStepThinking(
+          combinedReasoning,
+          latestAiTitle || (anyToolLive ? '正在执行操作' : ''),
+          isThinkingNow,
+          topThinkKey,
+          manualOpen,
+          elapsedLabel
+        )
+      : '';
+
+    // Render prose-delimited chunks cleanly (NO divider unless a previous prose block already appeared!)
+    const stepHtmlParts = [];
+    let seenProse = false;
+    let toolGroupCounter = 0;
+
+    chunks.forEach((chunk, cIdx) => {
+      if (chunk.type === 'prose') {
+        const streamKey = `${turnKey}:seg:${chunk.mIdx}`;
+        const segLive = Boolean(item.live && chunk.isDraft);
+        const bodyText = chunk.text;
+        let proseHtml = '';
         if (segLive) {
-          anyProseLive = true;
           const prev = streamCursor.get(streamKey);
           const shown = prev ? Math.min(prev.shown, bodyText.length) : 0;
           const grew = !prev || bodyText.length > prev.target.length;
@@ -865,23 +901,25 @@ export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy,
             proseHtml = `<div class="assistant-prose" data-stream-key="${escapeHtml(streamKey)}">${renderMarkdown(bodyText, false)}</div>`;
           }
         }
-      }
-
-      // Pure-text default-collapsed tool summary RIGHT BELOW this step's prose!
-      const toolsHtml = renderStepToolsSummary(stepTools, `${stepKey}:tools`, manualOpen);
-
-      if (thinkingHtml || proseHtml || toolsHtml) {
-        const hasPrevStep = stepHtmlParts.length > 0;
+        const needDivider = seenProse;
+        seenProse = true;
         stepHtmlParts.push(
-          `<div class="turn-step${hasPrevStep ? ' has-divider' : ''}${isDraft ? ' is-draft' : ''}" data-step-key="${escapeHtml(stepKey)}">` +
-          `${thinkingHtml}${proseHtml}${toolsHtml}` +
-          `</div>`
+          `<div class="turn-step${needDivider ? ' has-divider' : ''}${chunk.isDraft ? ' is-draft' : ''}" data-step-key="${escapeHtml(`${turnKey}:p:${chunk.mIdx}`)}">${proseHtml}</div>`
         );
+      } else if (chunk.type === 'tools') {
+        const gKey = `${turnKey}:tg:${toolGroupCounter++}`;
+        const toolsHtml = renderStepToolsSummary(chunk.tools, gKey, manualOpen);
+        if (toolsHtml) {
+          // Only visually nest/separate under preceding prose; if before first prose, sits right under top title with zero divider!
+          stepHtmlParts.push(
+            `<div class="turn-step is-tool-batch${seenProse ? ' after-prose' : ''}" data-step-key="${escapeHtml(gKey)}">${toolsHtml}</div>`
+          );
+        }
       }
     });
 
     const combinedBody = allProseTexts.join('\n\n');
-    const hasTools = allTools.some((t) => t.call?.function?.name !== 'report_status');
+    const hasTools = rawVisibleTools.length > 0;
 
     const turnState = !item.live
       ? (['failed', 'interrupted', 'cancelled'].includes(item.status) ? 'error' : 'done')
@@ -889,16 +927,9 @@ export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy,
       : anyProseLive ? 'streaming'
       : 'thinking';
 
-    let liveHeaderHtml = '';
-    if (item.live && !stepHtmlParts.length) {
-      const liveTitle = stepTitles[`draft:${msgTotalCount}`] || STATUS_LABELS[item.status] || '正在分析问题';
-      liveHeaderHtml =
-        `<div class="live-status-row">` +
-        `${brandActivityMarkSvg(true)}` +
-        `<span class="live-status-text is-shimmer">${escapeHtml(liveTitle)}</span>` +
-        `</div>`;
-    } else if (!item.live && !stepHtmlParts.length && ['failed', 'interrupted', 'cancelled'].includes(item.status) && !hasTools) {
-      liveHeaderHtml = `<div class="assistant-pending">${escapeHtml(STATUS_LABELS[item.status] || '已停止')}</div>`;
+    let pendingHtml = '';
+    if (!item.live && !stepHtmlParts.length && !topHeaderHtml && ['failed', 'interrupted', 'cancelled'].includes(item.status) && !hasTools) {
+      pendingHtml = `<div class="assistant-pending">${escapeHtml(STATUS_LABELS[item.status] || '已停止')}</div>`;
     }
 
     const linksHtml = !item.live && combinedBody ? renderLinksPanel(combinedBody) : '';
@@ -934,7 +965,7 @@ export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy,
       `</div>`;
 
     const stepsWrapHtml = stepHtmlParts.length ? `<div class="turn-steps">${stepHtmlParts.join('')}</div>` : '';
-    return `<article class="turn assistant" data-state="${turnState}">${liveHeaderHtml}${stepsWrapHtml}${linksHtml}${artifactsHtml}${actionsHtml}</article>`;
+    return `<article class="turn assistant" data-state="${turnState}">${topHeaderHtml}${pendingHtml}${stepsWrapHtml}${linksHtml}${artifactsHtml}${actionsHtml}</article>`;
   }
 
   function renderPageHtml(page, idx, sessionId, isLatest, session) {
@@ -1152,6 +1183,31 @@ export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy,
                 curChild.className = nextChild.className;
                 curChild.setAttribute('aria-hidden', nextChild.getAttribute('aria-hidden') || 'false');
                 if (curChild.innerHTML !== nextChild.innerHTML) curChild.innerHTML = nextChild.innerHTML;
+              } else if (curChild.classList.contains('think-disc')) {
+                curChild.classList.toggle('is-live', nextChild.classList.contains('is-live'));
+                const tk = nextChild.dataset.thinkKey;
+                if (tk && !manualOpen.has(tk)) {
+                  const wantOpen = nextChild.classList.contains('is-open');
+                  curChild.classList.toggle('is-open', wantOpen);
+                  curChild.querySelector('.think-disc-head')?.setAttribute('aria-expanded', String(wantOpen));
+                }
+                const cTitle = curChild.querySelector('.think-disc-title');
+                const nTitle = nextChild.querySelector('.think-disc-title');
+                if (cTitle && nTitle) {
+                  cTitle.classList.toggle('is-shimmer', nTitle.classList.contains('is-shimmer'));
+                  if (cTitle.textContent !== nTitle.textContent) cTitle.textContent = nTitle.textContent;
+                }
+                const cMeta = curChild.querySelector('.think-disc-meta');
+                const nMeta = nextChild.querySelector('.think-disc-meta');
+                if (cMeta && nMeta && cMeta.textContent !== nMeta.textContent) cMeta.textContent = nMeta.textContent;
+                const cTxt = curChild.querySelector('.think-disc-text');
+                const nTxt = nextChild.querySelector('.think-disc-text');
+                if (cTxt && nTxt && cTxt.textContent !== nTxt.textContent) cTxt.textContent = nTxt.textContent;
+                const cMark = curChild.querySelector('.brand-act-mark');
+                const nMark = nextChild.querySelector('.brand-act-mark');
+                if (cMark && nMark && cMark.classList.contains('is-live') !== nMark.classList.contains('is-live')) {
+                  cMark.replaceWith(nMark.cloneNode(true));
+                }
               } else if (curChild.classList.contains('live-status-row')) {
                 const cT = curChild.querySelector('.live-status-text');
                 const nT = nextChild.querySelector('.live-status-text');
