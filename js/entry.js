@@ -75,10 +75,10 @@ const extensions=createExtensions({native:workspace,onChange:value=>window.Studi
 const memory=createMemory({onChange:value=>window.StudioUI?.memoryState?.(value)});
 const coordinator=createCoordinator({providers,requestWeb,cancelWeb:id=>engine.cancel(id,false),native:workspace,interactions,tools:LOCAL_TOOLS,onUpdate:(event,persist)=>client.coordinationState(event,persist)});
 const extraSystemTools={
-  supports:name=>name==='shizuku_shell'||name==='lsp_status',
+  supports:name=>name==='shizuku_shell'||name==='lsposed_status'||name==='lsp_status',
   async run(_id,name,args){
     if(name==='shizuku_shell')return workspace('shizuku.exec',{command:args.command});
-    if(name==='lsp_status')return workspace('lsp.status',{});
+    if(name==='lsposed_status'||name==='lsp_status')return workspace('lsposed.status',{});
     throw new Error('未知系统工具');
   },
   cancel:()=>false

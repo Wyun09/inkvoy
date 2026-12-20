@@ -504,7 +504,7 @@ export function createSettingsView(container, {
           <div class="s-group">
             <button type="button" class="s-row s-row-tap" data-snav="lsp">
               <span class="s-row-ic">${svgIcon('fileCode', 'ic sm')}</span>
-              <div class="s-row-info"><div class="s-row-title">LSP 代码智能框架</div><div class="s-row-sub">管理 TypeScript / Python / C++ / Rust / Go 语言服务器</div></div>
+              <div class="s-row-info"><div class="s-row-title">LSPosed 框架</div><div class="s-row-sub">检测 LSPosed / LSPatch 环境与已安装 Xposed 模块</div></div>
               <span class="s-menu-val" id="s-ws-lsp-val">检测</span>
               <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
             </button>
@@ -618,7 +618,7 @@ export function createSettingsView(container, {
             </button>
             <button type="button" class="s-row s-row-tap" data-snav="shizuku">
               <span class="s-row-ic">${svgIcon('terminal', 'ic sm')}</span>
-              <div class="s-row-info"><div class="s-row-title">Shizuku 增强权限</div><div class="s-row-sub">检测 Shizuku 服务与 rish 提权桥接</div></div>
+              <div class="s-row-info"><div class="s-row-title">Shizuku 增强权限</div><div class="s-row-sub">一键申请 Shizuku 原生授权，免 rish 执行系统级命令</div></div>
               <span class="s-menu-val" id="s-sys-shizuku-val">检测</span>
               <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
             </button>
@@ -707,12 +707,27 @@ export function createSettingsView(container, {
           <div class="s-group s-ext-cards" id="s-mem-list"></div>
         </div>
 
-        <!-- LEVEL 2: SUB-PAGE 10 — LSP 代码智能框架 -->
+        <!-- LEVEL 2: SUB-PAGE 10 — LSPosed 框架 -->
         <div class="s-view" data-sview="lsp">
-          ${subHead('LSP 代码智能框架')}
+          ${subHead('LSPosed 框架')}
+          <div class="s-sec-title">LSPosed / LSPatch 运行环境</div>
+          <div class="s-group s-form-card">
+            <div class="s-row">
+              <span class="s-row-ic">${svgIcon('layers', 'ic sm')}</span>
+              <div class="s-row-info">
+                <div class="s-row-title" id="s-lsp-title">正在检测 LSPosed / LSPatch…</div>
+                <div class="s-row-sub" id="s-lsp-notice">支持 Root (Zygisk LSPosed) 与免 Root (LSPatch + Shizuku) 环境检测</div>
+              </div>
+              <span class="s-ext-pill muted" id="s-lsp-pill">检测中</span>
+            </div>
+            <div class="s-ac-actions">
+              <button type="button" class="s-pill primary" id="s-lsp-open">打开 LSPosed</button>
+              <button type="button" class="s-pill" id="s-lsp-patch">打开 LSPatch</button>
+              <button type="button" class="s-pill" id="s-lsp-refresh">重新扫描</button>
+            </div>
+          </div>
           <div class="s-sec-head-row">
-            <span class="s-sec-title">本机语言服务器 · <span id="s-lsp-summary">检测中</span></span>
-            <button type="button" class="s-pill" id="s-lsp-refresh">重新扫描</button>
+            <span class="s-sec-title">已安装 Xposed / LSPosed 模块 · <span id="s-lsp-summary">检测中</span></span>
           </div>
           <div class="s-group s-ext-cards" id="s-lsp-list"></div>
         </div>
@@ -720,13 +735,13 @@ export function createSettingsView(container, {
         <!-- LEVEL 2: SUB-PAGE 11 — Shizuku 增强权限 -->
         <div class="s-view" data-sview="shizuku">
           ${subHead('Shizuku 增强权限')}
-          <div class="s-sec-title">服务与桥接状态</div>
+          <div class="s-sec-title">原生授权状态（无需 rish）</div>
           <div class="s-group s-form-card">
             <div class="s-row">
               <span class="s-row-ic">${svgIcon('terminal', 'ic sm')}</span>
               <div class="s-row-info">
                 <div class="s-row-title" id="s-shizuku-title">正在检测 Shizuku…</div>
-                <div class="s-row-sub" id="s-shizuku-notice">通过 Shizuku + rish 可为 AI 提供免 Root ADB 级 Shell 能力</div>
+                <div class="s-row-sub" id="s-shizuku-notice">通过官方 Shizuku Binder 原生授权，一键获得 ADB / Root 级 Shell 能力</div>
               </div>
               <span class="s-ext-pill muted" id="s-shizuku-pill">检测中</span>
             </div>
@@ -738,7 +753,8 @@ export function createSettingsView(container, {
               <button type="button" class="micro-switch" id="s-shizuku-sw" role="switch" aria-checked="false"></button>
             </div>
             <div class="s-ac-actions">
-              <button type="button" class="s-pill primary" id="s-shizuku-open">打开 Shizuku</button>
+              <button type="button" class="s-pill primary" id="s-shizuku-auth">申请 Shizuku 授权</button>
+              <button type="button" class="s-pill" id="s-shizuku-open">打开 Shizuku</button>
               <button type="button" class="s-pill" id="s-shizuku-refresh">重新检测</button>
             </div>
           </div>
@@ -1299,33 +1315,50 @@ export function createSettingsView(container, {
     const listEl = q('#s-lsp-list');
     const sumEl = q('#s-lsp-summary');
     const wsVal = q('#s-ws-lsp-val');
+    const titleEl = q('#s-lsp-title');
+    const noticeEl = q('#s-lsp-notice');
+    const pillEl = q('#s-lsp-pill');
     if (!listEl) return;
     try {
-      const res = await native('lsp.status');
-      const servers = Array.isArray(res?.servers) ? res.servers : [];
-      const ready = Number(res?.readyCount) || 0;
-      if (sumEl) sumEl.textContent = `${ready}/${servers.length} 已就绪`;
-      if (wsVal) wsVal.textContent = `${ready}/${servers.length} 就绪`;
-      listEl.innerHTML = servers.map(s => `
-        <div class="s-ext-card">
-          <div class="s-ext-top">
-            <div class="s-row-info">
-              <div class="s-ext-title-line">
-                <span class="s-row-title">${esc(s.name)}</span>
-                <span class="s-ext-pill ${s.installed ? 'ok' : 'muted'}">${s.installed ? '已就绪' : '未安装'}</span>
+      const res = await native('lsposed.status');
+      const modules = Array.isArray(res?.modules) ? res.modules : [];
+      const count = Number(res?.moduleCount ?? modules.length) || 0;
+      const modeLabel = res.lsposedInstalled
+        ? `LSPosed ${res.lsposedVersion || ''}`.trim()
+        : res.lspatchInstalled
+        ? `LSPatch ${res.lspatchVersion || ''}`.trim()
+        : res.daemonHint
+        ? 'LSPosed 运行中'
+        : '未检测到框架';
+      if (titleEl) titleEl.textContent = modeLabel;
+      if (noticeEl) noticeEl.textContent = res.notice || '';
+      if (pillEl) {
+        pillEl.textContent = res.lsposedInstalled ? 'LSPosed' : (res.lspatchInstalled ? 'LSPatch' : (res.daemonHint ? '已激活' : '未安装'));
+        pillEl.className = 's-ext-pill ' + (res.ready ? 'ok' : 'muted');
+      }
+      if (sumEl) sumEl.textContent = `${count} 个模块`;
+      if (wsVal) wsVal.textContent = res.ready ? `${count} 模块` : '未安装';
+      if (!modules.length) {
+        listEl.innerHTML = `<div class="s-empty">未扫描到已安装的 Xposed / LSPosed 模块</div>`;
+      } else {
+        listEl.innerHTML = modules.map(m => `
+          <div class="s-ext-card">
+            <div class="s-ext-top">
+              <div class="s-row-info">
+                <div class="s-ext-title-line">
+                  <span class="s-row-title">${esc(m.name)}</span>
+                  <span class="s-ext-pill ok">${esc(m.version || '模块')}</span>
+                </div>
+                <div class="s-row-sub s-ext-mono">${esc(m.packageName)}${m.minVersion ? ` · API ${esc(m.minVersion)}+` : ''}</div>
+                ${m.description ? `<div class="s-row-sub">${esc(m.description)}</div>` : ''}
               </div>
-              <div class="s-row-sub s-ext-mono">${esc(s.installed ? s.path : s.installCmd)}</div>
             </div>
-            ${s.installed ? '' : `<button type="button" class="s-pill" data-lsp-copy="${esc(s.installCmd)}">复制安装</button>`}
           </div>
-        </div>
-      `).join('');
-      listEl.querySelectorAll('[data-lsp-copy]').forEach(b => b.addEventListener('click', () => {
-        uiAction('copy-text', { text: b.dataset.lspCopy });
-        showToast('已复制安装命令');
-      }));
+        `).join('');
+      }
     } catch {
-      listEl.innerHTML = `<div class="s-empty">LSP 语言服务器将在真机环境中自动扫描</div>`;
+      if (titleEl) titleEl.textContent = '仅在 Android 真机可用';
+      listEl.innerHTML = `<div class="s-empty">LSPosed / LSPatch 与模块列表将在真机环境中自动扫描</div>`;
     }
   }
 
@@ -1333,18 +1366,32 @@ export function createSettingsView(container, {
     const tEl = q('#s-shizuku-title');
     const nEl = q('#s-shizuku-notice');
     const pEl = q('#s-shizuku-pill');
+    const authBtn = q('#s-shizuku-auth');
     const sw = q('#s-shizuku-sw');
     const sysVal = q('#s-sys-shizuku-val');
     if (sw) { sw.classList.toggle('on', shizukuEnabled); sw.setAttribute('aria-checked', String(shizukuEnabled)); }
     try {
       const st = await native('shizuku.status');
-      if (tEl) tEl.textContent = st.ready ? 'Shizuku 桥接已就绪' : (st.installed ? '已安装 Shizuku（待配置 rish）' : '未检测到 Shizuku');
+      const titleText = st.granted
+        ? `Shizuku 已授权${st.uidLabel ? ' · ' + st.uidLabel : ''}`
+        : st.binderAlive
+        ? 'Shizuku 服务已连接（待授权）'
+        : st.ready
+        ? 'Shizuku 备用 rish 已就绪'
+        : st.installed
+        ? '已安装 Shizuku（未连接服务）'
+        : '未检测到 Shizuku';
+      const pillText = st.granted ? '原生授权' : (st.binderAlive ? '待授权' : (st.ready ? 'rish 就绪' : (st.installed ? '未连接' : '未安装')));
+      if (tEl) tEl.textContent = titleText;
       if (nEl) nEl.textContent = st.notice || '';
       if (pEl) {
-        pEl.textContent = st.ready ? '已就绪' : (st.installed ? '已安装' : '未安装');
-        pEl.className = 's-ext-pill ' + (st.ready ? 'ok' : (st.installed ? 'info' : 'muted'));
+        pEl.textContent = pillText;
+        pEl.className = 's-ext-pill ' + (st.granted || st.ready ? 'ok' : (st.binderAlive ? 'info' : 'muted'));
       }
-      if (sysVal) sysVal.textContent = st.ready ? '已就绪' : (st.installed ? '已安装' : '未安装');
+      if (authBtn) {
+        authBtn.textContent = st.granted ? '已获 Shizuku 授权' : '申请 Shizuku 授权';
+      }
+      if (sysVal) sysVal.textContent = pillText;
     } catch {
       if (tEl) tEl.textContent = '仅在 Android 真机可用';
     }
@@ -1680,7 +1727,19 @@ export function createSettingsView(container, {
   });
 
   // LSP & Shizuku bindings
-  q('#s-lsp-refresh')?.addEventListener('click', () => { void refreshLsp(); showToast('正在重新扫描 LSP…'); });
+  q('#s-lsp-open')?.addEventListener('click', () => uiAction('open-lsposed'));
+  q('#s-lsp-patch')?.addEventListener('click', () => uiAction('open-lspatch'));
+  q('#s-lsp-refresh')?.addEventListener('click', () => { void refreshLsp(); showToast('正在重新扫描 LSPosed 框架…'); });
+  q('#s-shizuku-auth')?.addEventListener('click', async () => {
+    try {
+      const res = await native('shizuku.request');
+      showToast(res?.message || '已发起 Shizuku 授权');
+      setTimeout(() => { void refreshShizuku(); }, 1200);
+      setTimeout(() => { void refreshShizuku(); }, 3000);
+    } catch (e) {
+      showToast('申请授权失败：' + (e?.message || '请确认 Shizuku 正在运行'));
+    }
+  });
   q('#s-shizuku-open')?.addEventListener('click', () => uiAction('open-shizuku'));
   q('#s-shizuku-refresh')?.addEventListener('click', () => { void refreshShizuku(); showToast('已刷新 Shizuku 状态'); });
   q('#s-shizuku-sw')?.addEventListener('click', () => {
@@ -1796,11 +1855,11 @@ export function createSettingsView(container, {
         listEl.innerHTML = anns.map(a => `
           <div class="s-ext-card">
             <div class="s-ext-head">
-              <span class="s-ext-pill ${a.pinned ? 'ok' : ''}">${escapeHtml(a.tag || '公告')}</span>
-              <strong class="s-ext-name">${escapeHtml(a.title || '未命名公告')}</strong>
-              <span class="s-mem-date">${escapeHtml(a.date || '')}</span>
+              <span class="s-ext-pill ${a.pinned ? 'ok' : ''}">${esc(a.tag || '公告')}</span>
+              <strong class="s-ext-name">${esc(a.title || '未命名公告')}</strong>
+              <span class="s-mem-date">${esc(a.date || '')}</span>
             </div>
-            <div class="s-mem-text">${escapeHtml(a.content || '')}</div>
+            <div class="s-mem-text">${esc(a.content || '')}</div>
           </div>`).join('');
       }
     }

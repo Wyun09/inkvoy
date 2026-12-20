@@ -68,8 +68,9 @@ public final class StudioRuntime {
         if(operation.equals("device.configure"))return AppControlService.configure(context,a.getJSONArray("packages"));
         if(operation.equals("device.arm")||operation.equals("device.pause")){JSONObject state=AppControlService.setArmed(context,operation.equals("device.arm"));emit("device",state);return state;}
         if(operation.equals("shizuku.status"))return shizukuStatus();
+        if(operation.equals("shizuku.request"))return ShizukuBridge.requestPermission(context);
         if(operation.equals("shizuku.exec"))return shizukuExec(a.getString("command"));
-        if(operation.equals("lsp.status"))return lspStatus();
+        if(operation.equals("lsposed.status")||operation.equals("lsp.status"))return lsposedStatus();
         if(operation.equals("hub.fetch"))return hubFetch(a.getString("url"));
         if(operation.startsWith("account."))return accounts().handle(operation,a);
         if(operation.equals("extension.import"))return extensions().importServers(a.getJSONArray("servers"));
@@ -347,35 +348,30 @@ public final class StudioRuntime {
     }
 
     private JSONObject shizukuStatus() throws JSONException {
-        boolean installed = false;
-        String version = "";
-        try {
-            android.content.pm.PackageInfo pi = context.getPackageManager().getPackageInfo("moe.shizuku.privileged.api", 0);
-            installed = true;
-            version = pi.versionName == null ? "" : pi.versionName;
-        } catch (Exception ignored) {}
         String rish = findBinary("rish");
         if (rish.isEmpty()) {
             File localRish = new File(context.getFilesDir(), "rish");
             if (localRish.isFile()) rish = localRish.getAbsolutePath();
         }
-        return new JSONObject()
-                .put("installed", installed)
-                .put("version", version)
-                .put("rishFound", !rish.isEmpty())
-                .put("rishPath", rish)
-                .put("ready", installed && !rish.isEmpty())
-                .put("notice", !installed
-                        ? "未检测到 Shizuku 应用，请先安装并启动 Shizuku 服务"
-                        : rish.isEmpty()
-                        ? "已安装 Shizuku (" + version + ")；请在 Shizuku 中导出 rish 到 Termux PATH 以启用增强 Shell"
-                        : "Shizuku (" + version + ") 与 rish 桥接已就绪");
+        return ShizukuBridge.status(context, rish);
     }
 
     private JSONObject shizukuExec(String cmd) throws Exception {
         if (cmd == null || cmd.trim().isEmpty() || cmd.length() > 8192) throw new IOException("Shizuku 命令无效");
+        if (ShizukuBridge.isBinderAlive() && ShizukuBridge.checkSelfPermission()) {
+            return ShizukuBridge.exec(cmd, 20000L);
+        }
         String rish = findBinary("rish");
-        if (rish.isEmpty()) throw new IOException("未找到 rish 可执行文件，请先在 Shizuku 中配置 Termux rish");
+        if (rish.isEmpty()) {
+            File localRish = new File(context.getFilesDir(), "rish");
+            if (localRish.isFile()) rish = localRish.getAbsolutePath();
+        }
+        if (rish.isEmpty()) {
+            if (ShizukuBridge.isBinderAlive()) {
+                throw new IOException("Shizuku 服务已连接但未授权，请先在「设置 → 系统权限与数据 → Shizuku」点击「申请 Shizuku 授权」");
+            }
+            throw new IOException("未连接 Shizuku 服务：请先启动 Shizuku 并重启 Inkvoy 后点击「申请 Shizuku 授权」");
+        }
         ProcessBuilder pb = new ProcessBuilder("/system/bin/sh", rish, "-c", cmd);
         pb.environment().put("RISH_APPLICATION_ID", context.getPackageName());
         Process proc = pb.start();
@@ -396,33 +392,112 @@ public final class StudioRuntime {
         boolean finished = proc.waitFor(20, TimeUnit.SECONDS);
         if (!finished) { proc.destroyForcibly(); throw new IOException("Shizuku 命令执行超时"); }
         t1.join(1000); t2.join(1000);
-        return new JSONObject().put("ok", proc.exitValue() == 0).put("exitCode", proc.exitValue()).put("stdout", out.toString()).put("stderr", err.toString());
+        return new JSONObject().put("ok", proc.exitValue() == 0).put("exitCode", proc.exitValue()).put("stdout", out.toString()).put("stderr", err.toString()).put("via", "rish");
     }
 
-    private JSONObject lspStatus() throws JSONException {
-        String[][] servers = {
-            {"typescript", "TypeScript / JS", "typescript-language-server", "npm i -g typescript typescript-language-server"},
-            {"python", "Python (Pyright)", "pyright-langserver", "npm i -g pyright"},
-            {"c_cpp", "C / C++ (clangd)", "clangd", "pkg install clang"},
-            {"rust", "Rust (rust-analyzer)", "rust-analyzer", "pkg install rust-analyzer"},
-            {"go", "Go (gopls)", "gopls", "go install golang.org/x/tools/gopls@latest"},
-            {"lua", "Lua (lua-language-server)", "lua-language-server", "pkg install lua-language-server"}
-        };
-        JSONArray list = new JSONArray();
-        int readyCount = 0;
-        for (String[] s : servers) {
-            String bin = findBinary(s[2]);
-            boolean found = !bin.isEmpty();
-            if (found) readyCount++;
-            list.put(new JSONObject()
-                    .put("id", s[0])
-                    .put("name", s[1])
-                    .put("binary", s[2])
-                    .put("installCmd", s[3])
-                    .put("installed", found)
-                    .put("path", bin));
+    private String getInstalledVersion(String pkg) {
+        try {
+            android.content.pm.PackageInfo pi = context.getPackageManager().getPackageInfo(pkg, 0);
+            return pi.versionName == null ? "已安装" : pi.versionName;
+        } catch (Exception ignored) {
+            return "";
         }
-        return new JSONObject().put("servers", list).put("readyCount", readyCount).put("total", servers.length);
+    }
+
+    private JSONObject lsposedStatus() throws JSONException {
+        android.content.pm.PackageManager pm = context.getPackageManager();
+        String lsposedVer = getInstalledVersion("org.lsposed.manager");
+        String lspatchVer = getInstalledVersion("org.lsposed.lspatch");
+        String edxposedVer = getInstalledVersion("org.meowcat.edxposed.manager");
+        String xposedVer = getInstalledVersion("de.robv.android.xposed.installer");
+
+        boolean lsposedInstalled = !lsposedVer.isEmpty();
+        boolean lspatchInstalled = !lspatchVer.isEmpty();
+        boolean xposedInstalled = !edxposedVer.isEmpty() || !xposedVer.isEmpty();
+
+        String rootManager = "";
+        if (!getInstalledVersion("com.topjohnwu.magisk").isEmpty()) rootManager = "Magisk";
+        else if (!getInstalledVersion("me.weishu.kernelsu").isEmpty()) rootManager = "KernelSU";
+        else if (!getInstalledVersion("me.bmax.apatch").isEmpty()) rootManager = "APatch";
+
+        boolean suExists = !findBinary("su").isEmpty()
+                || new File("/system/bin/su").exists()
+                || new File("/system/xbin/su").exists()
+                || new File("/sbin/su").exists();
+        boolean daemonHint = new File("/data/adb/lspd").exists()
+                || new File("/data/adb/modules/zygisk_lsposed").exists()
+                || new File("/data/adb/modules/riru_lsposed").exists()
+                || new File("/system/framework/XposedBridge.jar").exists();
+
+        java.util.List<JSONObject> mods = new java.util.ArrayList<>();
+        try {
+            java.util.List<android.content.pm.ApplicationInfo> apps = pm.getInstalledApplications(android.content.pm.PackageManager.GET_META_DATA);
+            for (android.content.pm.ApplicationInfo ai : apps) {
+                android.os.Bundle meta = ai.metaData;
+                if (meta == null) continue;
+                boolean isMod = meta.getBoolean("xposedmodule", false);
+                if (!isMod) {
+                    Object raw = meta.get("xposedmodule");
+                    if (raw != null && "true".equalsIgnoreCase(String.valueOf(raw))) isMod = true;
+                }
+                if (!isMod) continue;
+                CharSequence labelCs = ai.loadLabel(pm);
+                String name = labelCs == null ? ai.packageName : labelCs.toString();
+                String desc = "";
+                Object dObj = meta.get("xposeddescription");
+                if (dObj instanceof Integer) {
+                    try { desc = pm.getResourcesForApplication(ai).getString((Integer) dObj); } catch (Exception ignored) {}
+                } else if (dObj != null) {
+                    desc = String.valueOf(dObj);
+                }
+                Object minVerObj = meta.get("xposedminversion");
+                String minVer = minVerObj == null ? "" : String.valueOf(minVerObj);
+                String ver = getInstalledVersion(ai.packageName);
+                mods.add(new JSONObject()
+                        .put("name", name)
+                        .put("packageName", ai.packageName)
+                        .put("version", ver)
+                        .put("minVersion", minVer)
+                        .put("description", desc));
+            }
+            java.util.Collections.sort(mods, (a, b) -> a.optString("name").compareToIgnoreCase(b.optString("name")));
+        } catch (Throwable ignored) {}
+
+        JSONArray modulesArr = new JSONArray();
+        for (JSONObject m : mods) modulesArr.put(m);
+
+        String mode = lsposedInstalled ? "lsposed" : (lspatchInstalled ? "lspatch" : (xposedInstalled ? "xposed" : "none"));
+        boolean ready = lsposedInstalled || lspatchInstalled || daemonHint;
+        String notice;
+        if (lsposedInstalled) {
+            notice = "已检测到 LSPosed Manager (" + lsposedVer + ")"
+                    + (rootManager.isEmpty() ? "" : " · " + rootManager)
+                    + "，已扫描到 " + mods.size() + " 个 Xposed/LSPosed 模块";
+        } else if (lspatchInstalled) {
+            notice = "已检测到免 Root 框架 LSPatch (" + lspatchVer + ")，已扫描到 " + mods.size() + " 个 Xposed 模块";
+        } else if (daemonHint) {
+            notice = "检测到系统存在 LSPosed/Xposed 运行痕迹，已扫描到 " + mods.size() + " 个模块；可通过拨号盘或寄生管理器打开 LSPosed";
+        } else if (suExists || !rootManager.isEmpty()) {
+            notice = "检测到 Root 环境" + (rootManager.isEmpty() ? "" : " (" + rootManager + ")") + "，但未安装 LSPosed Manager，可在 Zygisk 中刷入 LSPosed 模块";
+        } else {
+            notice = "当前设备未检测到 Root / LSPosed；免 Root 设备可使用官方 LSPatch（配合 Shizuku 授权）加载 Xposed 模块";
+        }
+
+        return new JSONObject()
+                .put("lsposedInstalled", lsposedInstalled)
+                .put("lsposedVersion", lsposedVer)
+                .put("lspatchInstalled", lspatchInstalled)
+                .put("lspatchVersion", lspatchVer)
+                .put("xposedInstalled", xposedInstalled)
+                .put("rootManager", rootManager)
+                .put("rootAvailable", suExists || !rootManager.isEmpty())
+                .put("daemonHint", daemonHint)
+                .put("shizukuGranted", ShizukuBridge.isBinderAlive() && ShizukuBridge.checkSelfPermission())
+                .put("mode", mode)
+                .put("ready", ready)
+                .put("moduleCount", mods.size())
+                .put("modules", modulesArr)
+                .put("notice", notice);
     }
 
 
@@ -438,7 +513,7 @@ public final class StudioRuntime {
         conn.setRequestMethod("GET");
         conn.setRequestProperty("Accept", "application/json, text/plain, */*");
         conn.setRequestProperty("Cache-Control", "no-cache");
-        conn.setRequestProperty("User-Agent", "Inkvoy-Android/1.1.8");
+        conn.setRequestProperty("User-Agent", "Inkvoy-Android/1.2.0");
         int code = conn.getResponseCode();
         InputStream stream = (code >= 200 && code < 400) ? conn.getInputStream() : conn.getErrorStream();
         StringBuilder sb = new StringBuilder();

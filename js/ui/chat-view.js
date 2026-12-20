@@ -50,7 +50,8 @@ const TOOL_CATEGORY_LABELS = {
   delete_memory: '删除记忆',
   create_skill: '创建技能',
   create_mcp: '创建 MCP',
-  lsp_status: 'LSP 检测',
+  lsposed_status: 'LSPosed 检测',
+  lsp_status: 'LSPosed 检测',
   shizuku_shell: 'Shizuku 命令',
 };
 
