@@ -113,6 +113,7 @@ export function initStudio({ client, native, providers, agentTools, extensions }
               </div>
             </div>
             <button type="button" class="tool-pop-item" id="sheet-search">${svgIcon('search', 'ic sm')}<span>联网搜索</span><span class="ctx-badge-pct" id="pop-search-tag">原生</span><span class="micro-switch"></span></button>
+            <button type="button" class="tool-pop-item" id="toggle-creator">${svgIcon('spark', 'ic sm')}<span>创造模式</span><span class="ctx-badge-pct">MCP/Skill</span><span class="micro-switch"></span></button>
             <div class="tool-pop-sep"></div>
             <button type="button" class="tool-pop-item" id="btn-attach">${svgIcon('paperclip', 'ic sm')}<span>导入文件</span></button>
             <button type="button" class="tool-pop-item" id="sheet-browser">${svgIcon('globe', 'ic sm')}<span>DeepSeek 浏览器</span></button>
@@ -446,6 +447,8 @@ export function initStudio({ client, native, providers, agentTools, extensions }
     $('toggle-agent').classList.toggle('selected', s?.settings?.agent !== false);
     $('toggle-thinking').classList.toggle('selected', curEffort !== 'none' && curEffort !== 'off');
     $('sheet-search').classList.toggle('selected', s?.settings?.search !== false);
+    const creatorOn = !!(s?.settings?.creator ?? (localStorage.getItem('inkvoy-creator-mode') === '1'));
+    $('toggle-creator')?.classList.toggle('selected', creatorOn);
     const searchTag = $('pop-search-tag');
     if (searchTag) searchTag.textContent = providers.hasDeepSeekSearch?.() ? 'API 原生' : '网页搜索';
     const quickLbl = $('effort-quick-label');
@@ -533,6 +536,23 @@ export function initStudio({ client, native, providers, agentTools, extensions }
   $('sheet-terminal').addEventListener('click', () => { closeToolPop(); navigate('terminal'); });
 
   $('toggle-agent').addEventListener('click', () => { const s = client.current() || client.create(); client.settings({ agent: !s.settings.agent }); });
+  function getCreatorMode() {
+    const s = client.current();
+    if (s && typeof s.settings?.creator === 'boolean') return s.settings.creator;
+    try { return localStorage.getItem('inkvoy-creator-mode') === '1'; } catch { return false; }
+  }
+  function setCreatorMode(next) {
+    const on = !!next;
+    try { localStorage.setItem('inkvoy-creator-mode', on ? '1' : '0'); } catch {}
+    const s = client.current() || client.create();
+    client.settings({ creator: on, ...(on ? { agent: true } : {}) });
+    settingsView?.syncCreatorMode?.();
+  }
+  $('toggle-creator').addEventListener('click', () => {
+    const next = !getCreatorMode();
+    setCreatorMode(next);
+    toast(next ? '已开启创造模式：AI 可直接制作并启用 Skill 或 MCP 插件' : '已关闭创造模式');
+  });
   const setEffort = (level) => {
     const s = client.current() || client.create();
     const on = level !== 'none' && level !== 'off';
@@ -674,7 +694,9 @@ export function initStudio({ client, native, providers, agentTools, extensions }
     showToast: toast,
     getProject: () => client.current()?.project || 'p-workspace',
     getSessionId: () => client.current()?.id || '',
-    openContext: openContextSheet
+    openContext: openContextSheet,
+    getCreatorMode,
+    setCreatorMode
   });
 
   // Computer browser controls (via native 'browser.ui')
@@ -780,6 +802,12 @@ export function initStudio({ client, native, providers, agentTools, extensions }
   };
 
   uiAct('theme', { dark });
+  try {
+    if (localStorage.getItem('inkvoy-creator-mode') === '1') {
+      const cur = client.current();
+      if (cur && !cur.settings?.creator) client.settings({ creator: true });
+    }
+  } catch {}
   client.publish();
   settingsView?.refreshAll();
 }

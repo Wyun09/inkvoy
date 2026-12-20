@@ -77,7 +77,7 @@ const renderClient=frameQueue(state=>window.StudioUI?.render(state));
 const client = createClient({
   modelInfo:()=>providers.current()?{name:providers.current().name,model:providers.current().model,source:'api',provider:{...providers.current()}}:{name:'DeepSeek',model:'deepseek-web',source:'web'},
   initialState:clientState, native:workspace,agentTools,coordinationInfo:work=>coordinator.catalog(work),
-  toolCatalog:async context=>[...LOCAL_TOOLS,...await extensions.listTools(context)],extensionInstructions:()=>extensions.skillHints(),
+  toolCatalog:async context=>[...LOCAL_TOOLS,...await extensions.listTools(context)],extensionInstructions:()=>extensions.skillHints(),activeSkills:()=>extensions.activeSkills(),ensureExtensions:()=>extensions.ensureLoaded(),
   request:(id,body,onProgress,connection)=>connection?.source==='api'?providers.request(id,body,onProgress,connection.provider):requestWeb(id,body,onProgress),
   generateTitle:async(messages)=>{const raw=await providers.quickComplete(messages);if(raw)return raw;try{const r=await requestWeb('title-'+Date.now(),{model:'deepseek-web',conversation_id:'studio-title-'+Date.now(),messages,stream:false,web_search:false,reasoning_effort:'off',bridge_output_mode:'stable'},()=>{});return String(r?.choices?.[0]?.message?.content||'').trim();}catch{return null;}},
   cancel:id=>{if(!providers.cancel(id))engine.cancel(id,false);},serialize:encodeState,saveState:raw=>saveLocal('client', raw),
@@ -125,6 +125,7 @@ try {
   BridgeDashboard.navigate('chat');
   NativeBridge.ready();
   engine.publishState();
+  void extensions.load().catch(() => {});
 } catch (error) {
   // Native fallback remains usable even if the packaged UI cannot boot.
   NativeBridge.startupError?.(String(error?.message || '界面初始化失败').slice(0, 240));

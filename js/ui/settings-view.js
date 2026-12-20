@@ -11,6 +11,15 @@ const PRESETS = [
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+const BUILTIN_SKILLS = [
+  { id: 'debug', label: '排错与修复' },
+  { id: 'review', label: '代码审查' },
+  { id: 'research', label: '网页调研' },
+  { id: 'security', label: '安全审计' },
+  { id: 'reverse', label: '逆向分析' },
+  { id: 'pentest', label: '授权渗透测试' }
+];
+
 const VIEW_ALIASES = {
   connect: 'models',
   prefs: 'display'
@@ -28,7 +37,9 @@ export function createSettingsView(container, {
   showToast,
   getProject,
   getSessionId,
-  openContext
+  openContext,
+  getCreatorMode = () => false,
+  setCreatorMode = () => {}
 }) {
   let activeView = 'home';
   let accounts = [];
@@ -41,6 +52,12 @@ export function createSettingsView(container, {
   let agentPolicy = 'strict';
   let uiScale = '100';
   let orientation = 'auto';
+  let appControlStatus = { connected: false, armed: false, notice: '', allowedPackages: [] };
+  let appControlApps = [];
+  let appControlQuery = '';
+  let appControlConsent = false;
+  let appControlLoaded = false;
+  let previewOpenKey = '';
 
   const subHead = title => `
     <div class="s-sub-head">
@@ -299,7 +316,19 @@ export function createSettingsView(container, {
         <!-- LEVEL 2: SUB-PAGE 4 — 扩展与浏览器 -->
         <div class="s-view" data-sview="extensions">
           ${subHead('扩展与浏览器')}
-          <div class="s-sec-title">内置浏览器</div>
+          <div class="s-sec-title">创造模式</div>
+          <div class="s-group">
+            <div class="s-row">
+              <span class="s-row-ic">${svgIcon('spark', 'ic sm')}</span>
+              <div class="s-row-info">
+                <div class="s-row-title">AI 创造模式</div>
+                <div class="s-row-sub">开启后 AI 可自行编写并立即启用 MCP 插件与 Skill</div>
+              </div>
+              <button type="button" class="micro-switch" id="s-creator-sw" role="switch" aria-checked="false"></button>
+            </div>
+          </div>
+
+          <div class="s-sec-title">内置浏览器与设备操控</div>
           <div class="s-group">
             <button type="button" class="s-row s-row-tap" id="s-open-computer">
               <span class="s-row-ic">${svgIcon('globe', 'ic sm')}</span>
@@ -311,42 +340,114 @@ export function createSettingsView(container, {
               <div class="s-row-info"><div class="s-row-title">DeepSeek 专用浏览器</div><div class="s-row-sub">登录或刷新网页会话</div></div>
               <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
             </button>
+            <button type="button" class="s-row s-row-tap" data-snav="appcontrol">
+              <span class="s-row-ic">${svgIcon('sliders', 'ic sm')}</span>
+              <div class="s-row-info"><div class="s-row-title">App 操控（无障碍）</div><div class="s-row-sub">选择允许操控的应用并启用会话</div></div>
+              <span class="s-menu-val" id="s-ext-ac-val">去配置</span>
+              <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
+            </button>
           </div>
 
-          <div class="s-sec-title">MCP 工具服务 · <span id="s-mcp-count">添加或管理</span></div>
-          <div class="s-group s-form-card">
+          <div class="s-sec-head-row">
+            <span class="s-sec-title">MCP 工具服务 · <span id="s-mcp-count">0 项</span></span>
+            <button type="button" class="s-pill" id="s-mcp-add-toggle">添加 MCP</button>
+          </div>
+          <div class="s-group s-form-card" id="s-mcp-add-box" hidden>
             <div class="s-field">
+              <label for="s-mcp-input">粘贴 MCP 地址、启动命令（npx / node / python3）或 JSON</label>
               <div class="s-inline-input">
-                <input id="s-mcp-input" placeholder="粘贴 MCP 链接、npx 命令或 JSON">
-                <button type="button" class="s-pill primary" id="s-mcp-add">添加</button>
+                <input id="s-mcp-input" placeholder="https://... 或 npx -y @modelcontextprotocol/...">
+                <button type="button" class="s-pill primary" id="s-mcp-add">保存</button>
               </div>
             </div>
-            <div id="s-mcp-list"></div>
           </div>
+          <div class="s-group s-ext-cards" id="s-mcp-list"></div>
 
-          <div class="s-sec-title">插件与技能 · <span id="s-plugin-count">导入或自建</span></div>
-          <div class="s-group s-form-card">
-            <div id="s-plugin-list"></div>
+          <div class="s-sec-head-row">
+            <span class="s-sec-title">Skill 技能库 · <span id="s-plugin-count">0 个</span></span>
+            <div class="s-row-actions">
+              <button type="button" class="s-pill" id="s-skill-import-toggle">导入</button>
+              <button type="button" class="s-pill primary" id="s-skill-add-toggle">自建</button>
+            </div>
+          </div>
+          <div class="s-group s-form-card" id="s-skill-add-box" hidden>
+            <div class="s-field">
+              <label for="s-skill-name">新建 Skill（保存后自动启用并主动加载）</label>
+              <input id="s-skill-name" placeholder="技能名称，例如：架构重构规范">
+              <textarea id="s-skill-body" class="s-textarea" rows="4" placeholder="输入 Markdown 技能指令内容…"></textarea>
+              <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px">
+                <button type="button" class="s-pill" id="s-skill-cancel">取消</button>
+                <button type="button" class="s-pill primary" id="s-skill-save">保存并启用</button>
+              </div>
+            </div>
+          </div>
+          <div class="s-group s-form-card" id="s-skill-import-box" hidden>
             <button type="button" class="s-row s-row-tap" id="s-plugin-zip">
               <span class="s-row-ic">${svgIcon('download', 'ic sm')}</span>
-              <div class="s-row-info"><div class="s-row-title">导入本地插件 ZIP</div></div>
+              <div class="s-row-info"><div class="s-row-title">从本地文件导入 ZIP / SKILL.md</div></div>
               <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
             </button>
             <div class="s-field">
-              <label for="s-plugin-url">从 GitHub 链接导入</label>
+              <label for="s-plugin-url">从 GitHub 仓库导入</label>
               <div class="s-inline-input">
                 <input id="s-plugin-url" placeholder="https://github.com/owner/repo">
-                <button type="button" class="s-pill" id="s-plugin-url-btn">导入</button>
+                <button type="button" class="s-pill primary" id="s-plugin-url-btn">导入</button>
               </div>
             </div>
-            <div class="s-field">
-              <label for="s-skill-name">自建技能</label>
-              <input id="s-skill-name" placeholder="技能名称">
-              <textarea id="s-skill-body" class="s-textarea" rows="2" placeholder="输入技能指令内容…"></textarea>
-              <div style="display:flex;justify-content:flex-end;margin-top:6px">
-                <button type="button" class="s-pill primary" id="s-skill-save">保存</button>
-              </div>
+          </div>
+          <div class="s-group s-ext-cards" id="s-plugin-list"></div>
+          <div class="s-group s-form-card">
+            <div class="s-field" style="padding-bottom:6px">
+              <label>内置精选技能（点击一键安装并启用）</label>
             </div>
+            <div class="s-presets" id="s-builtin-skills">
+              ${BUILTIN_SKILLS.map(sk => `<button type="button" class="s-chip" data-builtin-skill="${esc(sk.id)}">${esc(sk.label)}</button>`).join('')}
+            </div>
+          </div>
+        </div>
+
+        <!-- LEVEL 2: SUB-PAGE 4B — App 操控（无障碍） -->
+        <div class="s-view" data-sview="appcontrol">
+          ${subHead('App 操控（无障碍）')}
+          <div class="s-sec-title">服务状态</div>
+          <div class="s-group s-form-card">
+            <div class="s-row">
+              <span class="s-row-ic">${svgIcon('sliders', 'ic sm')}</span>
+              <div class="s-row-info">
+                <div class="s-row-title" id="s-ac-conn-title">正在检测无障碍服务…</div>
+                <div class="s-row-sub" id="s-ac-notice">需先在系统设置中开启 Inkvoy 无障碍服务，再勾选允许操控的应用</div>
+              </div>
+              <span class="s-ext-pill" id="s-ac-pill">检测中</span>
+            </div>
+            <div class="s-ac-actions">
+              <button type="button" class="s-pill primary" id="s-ac-open-sys">打开系统无障碍设置</button>
+              <button type="button" class="s-pill" id="s-ac-refresh">重新检测</button>
+            </div>
+          </div>
+
+          <div class="s-sec-title">本次操控授权</div>
+          <div class="s-group s-form-card">
+            <div class="s-row">
+              <div class="s-row-info">
+                <div class="s-row-title">确认授权操控已选应用</div>
+                <div class="s-row-sub">AI 仅能操作下方勾选的应用，屏幕上始终保留「暂停操控」悬浮按钮</div>
+              </div>
+              <button type="button" class="micro-switch" id="s-ac-consent" role="switch" aria-checked="false"></button>
+            </div>
+            <div class="s-ac-actions">
+              <button type="button" class="s-pill primary full" id="s-ac-arm-btn">启用本次操控</button>
+            </div>
+          </div>
+
+          <div class="s-sec-head-row">
+            <span class="s-sec-title">允许操控的应用 · <span id="s-ac-count">0 个已选</span></span>
+            <button type="button" class="s-pill" id="s-ac-clear">清空</button>
+          </div>
+          <div class="s-group s-form-card">
+            <div class="s-field" style="padding-bottom:8px">
+              <input id="s-ac-search" placeholder="搜索已安装应用名称或包名…">
+            </div>
+            <div id="s-ac-list" class="s-ac-list"></div>
           </div>
         </div>
 
@@ -472,9 +573,10 @@ export function createSettingsView(container, {
               <div class="s-row-info"><div class="s-row-title">通知权限</div></div>
               <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
             </button>
-            <button type="button" class="s-row s-row-tap" data-perm="accessibility-settings">
+            <button type="button" class="s-row s-row-tap" data-snav="appcontrol">
               <span class="s-row-ic">${svgIcon('sliders', 'ic sm')}</span>
-              <div class="s-row-info"><div class="s-row-title">无障碍服务（远程操控）</div></div>
+              <div class="s-row-info"><div class="s-row-title">无障碍服务（应用操控）</div><div class="s-row-sub">开启服务、选择允许应用并启用操控</div></div>
+              <span class="s-menu-val" id="s-sys-ac-val">去配置</span>
               <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
             </button>
             <button type="button" class="s-row s-row-tap" data-perm="permission-app-settings">
@@ -512,7 +614,9 @@ export function createSettingsView(container, {
     const body = q('.s-body');
     if (body) body.scrollTop = 0;
     if (target === 'models') void refreshAccounts();
-    if (target === 'extensions') void refreshExtensions();
+    if (target === 'extensions') { syncCreatorMode(); void refreshExtensions(); void refreshAppControlStatusOnly(); }
+    if (target === 'system') void refreshAppControlStatusOnly();
+    if (target === 'appcontrol') void refreshAppControl();
     if (target === 'workspace') {
       void refreshEnv();
       void refreshProcesses();
@@ -681,31 +785,186 @@ export function createSettingsView(container, {
     }
   }
 
+  function syncCreatorMode() {
+    const on = !!getCreatorMode();
+    const sw = q('#s-creator-sw');
+    if (sw) {
+      sw.classList.toggle('on', on);
+      sw.setAttribute('aria-checked', String(on));
+    }
+  }
+
+  function updateAppControlBadges() {
+    const st = appControlStatus || {};
+    const count = Array.isArray(st.allowedPackages) ? st.allowedPackages.length : 0;
+    const shortText = st.armed ? `操控中 (${count})` : st.connected ? (count ? `已连接 · ${count} 应用` : '已连接') : '未开启';
+    const sysVal = q('#s-sys-ac-val');
+    const extVal = q('#s-ext-ac-val');
+    if (sysVal) sysVal.textContent = shortText;
+    if (extVal) extVal.textContent = shortText;
+  }
+
+  function renderAppControl() {
+    const st = appControlStatus || {};
+    const allowed = new Set(Array.isArray(st.allowedPackages) ? st.allowedPackages : []);
+    const titleEl = q('#s-ac-conn-title');
+    const noticeEl = q('#s-ac-notice');
+    const pillEl = q('#s-ac-pill');
+    const consentSw = q('#s-ac-consent');
+    const armBtn = q('#s-ac-arm-btn');
+    const cntEl = q('#s-ac-count');
+    const listEl = q('#s-ac-list');
+
+    updateAppControlBadges();
+    if (titleEl) titleEl.textContent = st.connected ? '无障碍服务已连接' : '无障碍服务未开启';
+    if (noticeEl) noticeEl.textContent = st.notice || (st.connected ? '请选择允许操控的应用，确认授权后点击启用本次操控。' : '请先点击下方按钮前往系统无障碍设置开启 Inkvoy 服务。');
+    if (pillEl) {
+      pillEl.textContent = st.armed ? '操控已启用' : (st.connected ? '已连接' : '未开启');
+      pillEl.className = 's-ext-pill ' + (st.armed ? 'ok' : (st.connected ? 'info' : 'muted'));
+    }
+    if (consentSw) {
+      const checked = st.armed || appControlConsent;
+      consentSw.classList.toggle('on', checked);
+      consentSw.setAttribute('aria-checked', String(checked));
+    }
+    if (armBtn) {
+      if (st.armed) {
+        armBtn.textContent = '暂停操控';
+        armBtn.className = 's-pill danger full';
+        armBtn.disabled = false;
+      } else {
+        armBtn.textContent = '启用本次操控';
+        armBtn.className = 's-pill primary full';
+        armBtn.disabled = !st.connected || allowed.size === 0 || !appControlConsent;
+      }
+    }
+    if (cntEl) cntEl.textContent = `${allowed.size} 个已选`;
+    if (!listEl) return;
+
+    if (!appControlLoaded) {
+      listEl.innerHTML = `<div class="s-empty">正在读取本机应用列表…</div>`;
+      return;
+    }
+    if (!appControlApps.length) {
+      listEl.innerHTML = `<div class="s-empty">未读取到可操控应用，请点击上方「重新检测」</div>`;
+      return;
+    }
+    const query = appControlQuery.trim().toLowerCase();
+    const filtered = appControlApps
+      .filter(a => !query || String(a.label || '').toLowerCase().includes(query) || String(a.package || '').toLowerCase().includes(query))
+      .sort((a, b) => {
+        const as = allowed.has(a.package) ? 0 : 1;
+        const bs = allowed.has(b.package) ? 0 : 1;
+        if (as !== bs) return as - bs;
+        return String(a.label || a.package).localeCompare(String(b.label || b.package), 'zh-Hans');
+      });
+
+    if (!filtered.length) {
+      listEl.innerHTML = `<div class="s-empty">没有匹配「${esc(appControlQuery)}」的应用</div>`;
+      return;
+    }
+    listEl.innerHTML = filtered.slice(0, 120).map(a => {
+      const on = allowed.has(a.package);
+      return `
+        <div class="s-row s-ac-app-row">
+          <div class="s-row-info">
+            <div class="s-row-title">${esc(a.label || a.package)}</div>
+            <div class="s-row-sub">${esc(a.package)}</div>
+          </div>
+          <button type="button" class="micro-switch ${on ? 'on' : ''}" data-ac-pkg="${esc(a.package)}" role="switch" aria-checked="${on}"></button>
+        </div>
+      `;
+    }).join('');
+
+    listEl.querySelectorAll('[data-ac-pkg]').forEach(btn => btn.addEventListener('click', async () => {
+      const pkg = btn.dataset.acPkg;
+      const next = new Set(Array.isArray(appControlStatus?.allowedPackages) ? appControlStatus.allowedPackages : []);
+      if (next.has(pkg)) next.delete(pkg);
+      else next.add(pkg);
+      try {
+        const res = await native('device.configure', { packages: [...next] });
+        if (res && typeof res === 'object') appControlStatus = res;
+        else appControlStatus = { ...appControlStatus, allowedPackages: [...next], armed: false };
+        renderAppControl();
+      } catch (err) {
+        showToast(err?.message || '更新允许应用失败');
+      }
+    }));
+  }
+
+  async function refreshAppControlStatusOnly() {
+    try {
+      const st = await native('device.status');
+      if (st && typeof st === 'object') {
+        appControlStatus = st;
+        updateAppControlBadges();
+      }
+    } catch {}
+  }
+
+  async function refreshAppControl() {
+    renderAppControl();
+    try {
+      const res = await native('device.apps');
+      appControlLoaded = true;
+      if (res?.status) appControlStatus = res.status;
+      appControlApps = Array.isArray(res?.apps) ? res.apps : [];
+      if (appControlStatus?.armed) appControlConsent = true;
+      renderAppControl();
+    } catch (err) {
+      appControlLoaded = true;
+      appControlStatus = { ...appControlStatus, notice: err?.message || '仅在 Android 真机上可用' };
+      renderAppControl();
+    }
+  }
+
   async function refreshExtensions() {
     const mcpBox = q('#s-mcp-list');
     const plugBox = q('#s-plugin-list');
     const mcpCnt = q('#s-mcp-count');
     const plgCnt = q('#s-plugin-count');
     const homeExtVal = q('#s-home-ext-val');
+    syncCreatorMode();
     try {
       const snap = await extensions.load();
-      const totalExt = (snap.servers?.length || 0) + (snap.plugins?.length || 0);
-      if (homeExtVal) homeExtVal.textContent = totalExt > 0 ? `${totalExt} 项` : '';
-      if (mcpCnt) mcpCnt.textContent = snap.servers?.length ? `已添加 ${snap.servers.length} 项` : '添加或管理';
-      if (plgCnt) plgCnt.textContent = snap.plugins?.length ? `已安装 ${snap.plugins.length} 个` : '导入或自建';
+      const servers = snap.servers || [];
+      const plugins = snap.plugins || [];
+      const statusMap = new Map((snap.status || []).map(st => [st.id, st]));
+      const mcpEnabled = servers.filter(s => s.enabled).length;
+      const plgEnabled = plugins.filter(p => p.enabled).length;
+      const totalExt = servers.length + plugins.length;
+      if (homeExtVal) homeExtVal.textContent = totalExt > 0 ? `${mcpEnabled + plgEnabled}/${totalExt} 启用` : '';
+      if (mcpCnt) mcpCnt.textContent = servers.length ? `${mcpEnabled}/${servers.length} 已启用` : '暂无';
+      if (plgCnt) plgCnt.textContent = plugins.length ? `${plgEnabled}/${plugins.length} 已主动加载` : '暂无';
+
       if (mcpBox) {
-        mcpBox.innerHTML = snap.servers?.length ? snap.servers.map(s => `
-          <div class="s-row">
-            <div class="s-row-info">
-              <div class="s-row-title">${esc(s.name || s.id)}</div>
-              <div class="s-row-sub">${esc(s.url || s.command || 'MCP 服务')}</div>
+        mcpBox.innerHTML = servers.length ? servers.map(s => {
+          const st = statusMap.get(s.id);
+          const isStdio = s.type === 'stdio' || (!s.url && !!s.command);
+          const transportLabel = isStdio ? 'STDIO' : 'HTTP';
+          const statusLabel = !s.enabled ? '已停用' : st?.error ? '连接异常' : st ? `已连接${st.tools ? ' · ' + st.tools + ' 工具' : ''}` : '已启用';
+          const statusCls = !s.enabled ? 'muted' : st?.error ? 'err' : 'ok';
+          const detail = s.url || [s.command, ...(s.args || [])].filter(Boolean).join(' ') || 'MCP 服务';
+          return `
+            <div class="s-ext-card">
+              <div class="s-ext-top">
+                <div class="s-row-info">
+                  <div class="s-ext-title-line">
+                    <span class="s-row-title">${esc(s.name || s.id)}</span>
+                    <span class="s-ext-tag">${transportLabel}</span>
+                    <span class="s-ext-pill ${statusCls}">${esc(statusLabel)}</span>
+                  </div>
+                  <div class="s-row-sub s-ext-mono">${esc(detail)}</div>
+                </div>
+                <div class="s-row-actions">
+                  <button type="button" class="micro-switch ${s.enabled ? 'on' : ''}" data-mcp-tog="${esc(s.id)}" data-enabled="${s.enabled ? '1' : '0'}" role="switch" aria-checked="${!!s.enabled}"></button>
+                  <button type="button" class="s-pill danger" data-mcp-del="${esc(s.id)}">删</button>
+                </div>
+              </div>
+              ${st?.error ? `<div class="s-ext-err">${esc(st.error)}</div>` : ''}
             </div>
-            <div class="s-row-actions">
-              <button type="button" class="micro-switch ${s.enabled ? 'on' : ''}" data-mcp-tog="${esc(s.id)}" data-enabled="${s.enabled ? '1' : '0'}" role="switch" aria-checked="${!!s.enabled}"></button>
-              <button type="button" class="s-pill danger" data-mcp-del="${esc(s.id)}">删</button>
-            </div>
-          </div>
-        `).join('') : `<div class="s-empty">暂未添加 MCP 服务</div>`;
+          `;
+        }).join('') : `<div class="s-empty">暂未添加 MCP 服务，可点击右上角「添加 MCP」或开启创造模式让 AI 编写</div>`;
         mcpBox.querySelectorAll('[data-mcp-tog]').forEach(b => b.addEventListener('click', async () => {
           try { await extensions.toggle(b.dataset.mcpTog, b.dataset.enabled !== '1'); await refreshExtensions(); }
           catch (err) { showToast(err.message); }
@@ -715,30 +974,82 @@ export function createSettingsView(container, {
           catch (err) { showToast(err.message); }
         }));
       }
+
       if (plugBox) {
-        plugBox.innerHTML = snap.plugins?.length ? snap.plugins.map(p => `
-          <div class="s-row">
-            <div class="s-row-info">
-              <div class="s-row-title">${esc(p.name || p.id)}</div>
-              <div class="s-row-sub">${(p.skills || []).length} 个技能</div>
+        plugBox.innerHTML = plugins.length ? plugins.map(p => {
+          const skills = p.skills || [];
+          const firstSkill = skills[0];
+          const pKey = `${p.id}::${firstSkill?.path || ''}`;
+          const isPreview = previewOpenKey === pKey && !!firstSkill;
+          const desc = p.description || firstSkill?.description || `${skills.length} 个技能`;
+          return `
+            <div class="s-ext-card">
+              <div class="s-ext-top">
+                <div class="s-row-info">
+                  <div class="s-ext-title-line">
+                    <span class="s-row-title">${esc(p.name || p.id)}</span>
+                    <span class="s-ext-pill ${p.enabled ? 'ok' : 'muted'}">${p.enabled ? '已主动加载' : '已停用'}</span>
+                  </div>
+                  <div class="s-row-sub">${esc(desc)}</div>
+                </div>
+                <div class="s-row-actions">
+                  ${firstSkill && p.enabled ? `<button type="button" class="s-pill" data-plg-preview="${esc(p.id)}" data-skill-path="${esc(firstSkill.path)}">${isPreview ? '收起' : '查看'}</button>` : ''}
+                  <button type="button" class="micro-switch ${p.enabled ? 'on' : ''}" data-plg-tog="${esc(p.id)}" data-enabled="${p.enabled ? '1' : '0'}" role="switch" aria-checked="${!!p.enabled}"></button>
+                  <button type="button" class="s-pill danger" data-plg-del="${esc(p.id)}">删</button>
+                </div>
+              </div>
+              <pre class="s-skill-preview" data-preview-box="${esc(pKey)}" ${isPreview ? '' : 'hidden'}></pre>
             </div>
-            <div class="s-row-actions">
-              <button type="button" class="micro-switch ${p.enabled ? 'on' : ''}" data-plg-tog="${esc(p.id)}" data-enabled="${p.enabled ? '1' : '0'}" role="switch" aria-checked="${!!p.enabled}"></button>
-              <button type="button" class="s-pill danger" data-plg-del="${esc(p.id)}">删</button>
-            </div>
-          </div>
-        `).join('') : '';
+          `;
+        }).join('') : `<div class="s-empty">暂未安装 Skill，可点击下方内置精选技能一键启用，或开启创造模式让 AI 生成</div>`;
+
+        plugBox.querySelectorAll('[data-plg-preview]').forEach(b => b.addEventListener('click', async () => {
+          const pid = b.dataset.plgPreview;
+          const spath = b.dataset.skillPath;
+          const key = `${pid}::${spath}`;
+          if (previewOpenKey === key) {
+            previewOpenKey = '';
+            await refreshExtensions();
+            return;
+          }
+          previewOpenKey = key;
+          await refreshExtensions();
+          const pre = plugBox.querySelector(`[data-preview-box="${CSS.escape(key)}"]`);
+          if (pre) {
+            pre.textContent = '加载中…';
+            try {
+              const text = await extensions.readSkill(pid, spath);
+              pre.textContent = text || '（空技能内容）';
+            } catch (err) {
+              pre.textContent = '读取失败：' + (err?.message || '');
+            }
+          }
+        }));
+        if (previewOpenKey) {
+          const [pid, spath] = previewOpenKey.split('::');
+          const pre = plugBox.querySelector(`[data-preview-box="${CSS.escape(previewOpenKey)}"]`);
+          if (pre && !pre.textContent) {
+            void extensions.readSkill(pid, spath).then(t => { pre.textContent = t || '（空技能内容）'; }).catch(e => { pre.textContent = '读取失败：' + (e?.message || ''); });
+          }
+        }
         plugBox.querySelectorAll('[data-plg-tog]').forEach(b => b.addEventListener('click', async () => {
           try { await extensions.pluginToggle(b.dataset.plgTog, b.dataset.enabled !== '1'); await refreshExtensions(); }
           catch (err) { showToast(err.message); }
         }));
         plugBox.querySelectorAll('[data-plg-del]').forEach(b => b.addEventListener('click', async () => {
-          try { await extensions.pluginRemove(b.dataset.plgDel); showToast('已删除插件'); await refreshExtensions(); }
+          try { await extensions.pluginRemove(b.dataset.plgDel); showToast('已删除技能'); await refreshExtensions(); }
           catch (err) { showToast(err.message); }
         }));
       }
+
+      // Highlight already-installed builtin skills
+      const installedBuiltins = new Set(plugins.map(p => p.builtin).filter(Boolean));
+      qa('#s-builtin-skills [data-builtin-skill]').forEach(chip => {
+        chip.classList.toggle('is-installed', installedBuiltins.has(chip.dataset.builtinSkill));
+      });
     } catch {
       if (mcpBox) mcpBox.innerHTML = `<div class="s-empty">扩展服务将在真机连接后加载</div>`;
+      if (plugBox) plugBox.innerHTML = `<div class="s-empty">技能库将在真机连接后加载</div>`;
     }
   }
 
@@ -906,16 +1217,41 @@ export function createSettingsView(container, {
     showToast('已复制到剪贴板');
   }));
 
+  q('#s-creator-sw')?.addEventListener('click', () => {
+    const next = !getCreatorMode();
+    setCreatorMode(next);
+    syncCreatorMode();
+    showToast(next ? '已开启创造模式：AI 可直接制作 MCP 插件与 Skill' : '已关闭创造模式');
+  });
   q('#s-open-computer').addEventListener('click', () => openSurface('computer'));
   q('#s-open-browser').addEventListener('click', () => openSurface('browser'));
+  q('#s-mcp-add-toggle')?.addEventListener('click', () => {
+    const box = q('#s-mcp-add-box');
+    if (box) { box.hidden = !box.hidden; if (!box.hidden) q('#s-mcp-input')?.focus(); }
+  });
+  q('#s-skill-add-toggle')?.addEventListener('click', () => {
+    const box = q('#s-skill-add-box');
+    const imp = q('#s-skill-import-box');
+    if (imp) imp.hidden = true;
+    if (box) { box.hidden = !box.hidden; if (!box.hidden) q('#s-skill-name')?.focus(); }
+  });
+  q('#s-skill-cancel')?.addEventListener('click', () => { const box = q('#s-skill-add-box'); if (box) box.hidden = true; });
+  q('#s-skill-import-toggle')?.addEventListener('click', () => {
+    const box = q('#s-skill-import-box');
+    const add = q('#s-skill-add-box');
+    if (add) add.hidden = true;
+    if (box) box.hidden = !box.hidden;
+  });
   q('#s-mcp-add').addEventListener('click', async () => {
     const raw = q('#s-mcp-input').value.trim();
     if (!raw) { showToast('请先输入 MCP 链接或启动命令'); return; }
     try {
       const parsed = parseMcpInput(raw);
-      await extensions.save(parsed);
+      await extensions.save({ ...parsed, enabled: true });
       q('#s-mcp-input').value = '';
-      showToast('已添加 MCP 服务');
+      const box = q('#s-mcp-add-box');
+      if (box) box.hidden = true;
+      showToast('已添加并启用 MCP 服务');
       await refreshExtensions();
     } catch (err) { showToast(err.message || 'MCP 配置格式无效'); }
   });
@@ -926,6 +1262,8 @@ export function createSettingsView(container, {
     try {
       await extensions.pluginFromUrl(url);
       q('#s-plugin-url').value = '';
+      const box = q('#s-skill-import-box');
+      if (box) box.hidden = true;
       showToast('已导入远程插件');
       await refreshExtensions();
     } catch (err) { showToast(err.message); }
@@ -935,12 +1273,58 @@ export function createSettingsView(container, {
     const body = q('#s-skill-body').value.trim();
     if (!name || !body) { showToast('请填写技能名称和内容'); return; }
     try {
-      await extensions.pluginFromText(name, body);
+      await extensions.pluginFromText(name, body, true);
       q('#s-skill-name').value = '';
       q('#s-skill-body').value = '';
-      showToast('已保存自定义技能');
+      const box = q('#s-skill-add-box');
+      if (box) box.hidden = true;
+      showToast('已保存并启用技能，对话将主动加载');
       await refreshExtensions();
     } catch (err) { showToast(err.message); }
+  });
+  qa('#s-builtin-skills [data-builtin-skill]').forEach(btn => btn.addEventListener('click', async () => {
+    try {
+      await extensions.builtinSkill(btn.dataset.builtinSkill);
+      showToast(`已启用内置技能：${btn.textContent}`);
+      await refreshExtensions();
+    } catch (err) { showToast(err?.message || '启用失败'); }
+  }));
+
+  // App Control (Accessibility) bindings
+  q('#s-ac-open-sys')?.addEventListener('click', () => uiAction('accessibility-settings'));
+  q('#s-ac-refresh')?.addEventListener('click', () => { void refreshAppControl(); showToast('已刷新无障碍状态'); });
+  q('#s-ac-consent')?.addEventListener('click', () => {
+    appControlConsent = !appControlConsent;
+    renderAppControl();
+  });
+  q('#s-ac-arm-btn')?.addEventListener('click', async () => {
+    try {
+      if (appControlStatus?.armed) {
+        const res = await native('device.pause');
+        if (res && typeof res === 'object') appControlStatus = res;
+        else appControlStatus = { ...appControlStatus, armed: false };
+        showToast('已暂停 App 操控');
+      } else {
+        const res = await native('device.arm');
+        if (res && typeof res === 'object') appControlStatus = res;
+        else appControlStatus = { ...appControlStatus, armed: true };
+        showToast('已启用本次 App 操控');
+      }
+      renderAppControl();
+    } catch (err) { showToast(err?.message || '操作失败'); }
+  });
+  q('#s-ac-search')?.addEventListener('input', e => {
+    appControlQuery = e.currentTarget.value || '';
+    renderAppControl();
+  });
+  q('#s-ac-clear')?.addEventListener('click', async () => {
+    try {
+      const res = await native('device.configure', { packages: [] });
+      if (res && typeof res === 'object') appControlStatus = res;
+      else appControlStatus = { ...appControlStatus, allowedPackages: [], armed: false };
+      renderAppControl();
+      showToast('已清空允许列表');
+    } catch (err) { showToast(err?.message || '清空失败'); }
   });
 
   q('#s-env-refresh').addEventListener('click', () => void refreshEnv());
@@ -995,7 +1379,10 @@ export function createSettingsView(container, {
       renderProviders();
       syncThemeSeg();
       if (activeView === 'models') void refreshAccounts();
-      if (activeView === 'extensions') void refreshExtensions();
+      syncCreatorMode();
+      if (activeView === 'extensions') { void refreshExtensions(); void refreshAppControlStatusOnly(); }
+      if (activeView === 'system') void refreshAppControlStatusOnly();
+      if (activeView === 'appcontrol') void refreshAppControl();
       if (activeView === 'workspace') {
         void refreshEnv();
         void refreshProcesses();
@@ -1004,6 +1391,7 @@ export function createSettingsView(container, {
     },
     renderBridge,
     renderProviders,
+    syncCreatorMode,
     setTab: openView,
     openView
   };
