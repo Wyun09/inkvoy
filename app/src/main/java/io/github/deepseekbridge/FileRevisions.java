@@ -55,7 +55,7 @@ public final class FileRevisions {
         if(existed)Files.copy(target.toPath(),new File(dir,"before.bin").toPath(),StandardCopyOption.COPY_ATTRIBUTES);else save(new File(dir,"before.bin"),before);
         save(new File(dir,"after.bin"),after);metadata(dir,meta);
         JSONObject result=files.write(project,relative,content);meta.put("committed",true);try{metadata(dir,meta);}catch(IOException commitError){result.put("historyWarning","文件已写入，快照标记需在下次读取时按内容校验恢复");}
-        return result.put("change",new JSONObject().put("id",id).put("path",relative).put("kind",existed?"modified":"created").put("beforeBytes",before.length).put("afterBytes",after.length));
+        int[] stats=diffCounts(existed?new String(before,StandardCharsets.UTF_8):"",content);return result.put("change",new JSONObject().put("id",id).put("path",relative).put("kind",existed?"modified":"created").put("beforeBytes",before.length).put("afterBytes",after.length).put("added",stats[0]).put("removed",stats[1]));
     }
     public synchronized JSONObject get(String project,String id)throws Exception{
         File dir=revision(project,id);JSONObject m=load(dir,project,id);byte[] before=bytes(new File(dir,"before.bin")),after=bytes(new File(dir,"after.bin"));
@@ -77,5 +77,25 @@ public final class FileRevisions {
             try{Files.copy(new File(dir,"before.bin").toPath(),tmp.toPath(),StandardCopyOption.COPY_ATTRIBUTES,StandardCopyOption.REPLACE_EXISTING);try(RandomAccessFile sync=new RandomAccessFile(tmp,"rw")){sync.getFD().sync();}move(tmp,target);saved=true;}finally{if(!saved)tmp.delete();}
         }else Files.delete(target.toPath());
         JSONObject m=load(dir,project,id);m.put("reverted",true).put("revertedAt",System.currentTimeMillis());metadata(dir,m);return new JSONObject().put("ok",true).put("path",state.getString("path"));
+    }
+    private static int[] diffCounts(String before,String after){
+        String[] a=before.isEmpty()?new String[0]:before.split("\r?\n",-1);
+        String[] b=after.isEmpty()?new String[0]:after.split("\r?\n",-1);
+        if(a.length==0)return new int[]{b.length,0};
+        if(b.length==0)return new int[]{0,a.length};
+        int head=0,tail=0;
+        while(head<a.length&&head<b.length&&a[head].equals(b[head]))head++;
+        while(tail<a.length-head&&tail<b.length-head&&a[a.length-1-tail].equals(b[b.length-1-tail]))tail++;
+        int la=a.length-head-tail,lb=b.length-head-tail;
+        if((long)la*lb<=200000L){
+            int[] prev=new int[lb+1],curr=new int[lb+1];
+            for(int i=la-1;i>=0;i--){
+                for(int j=lb-1;j>=0;j--)curr[j]=a[head+i].equals(b[head+j])?prev[j+1]+1:Math.max(prev[j],curr[j+1]);
+                int[] tmp=prev;prev=curr;curr=tmp;
+            }
+            int lcs=prev[0];
+            return new int[]{lb-lcs,la-lcs};
+        }
+        return new int[]{lb,la};
     }
 }

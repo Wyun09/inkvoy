@@ -27,6 +27,7 @@ export function normalizeLang(lang = '', filename = '') {
   if (['css', 'scss'].includes(key)) return 'css';
   if (['sql'].includes(key)) return 'sql';
   if (['yaml', 'yml'].includes(key)) return 'yaml';
+  if (['diff', 'patch'].includes(key)) return 'diff';
   return key || 'text';
 }
 
@@ -51,6 +52,17 @@ export function highlightCode(source, lang = '', filename = '') {
   };
 
   let work = text;
+
+  if (kind === 'diff') {
+    return text.split('\n').map((ln) => {
+      const e = escapeHtml(ln);
+      if (ln.startsWith('+++') || ln.startsWith('---')) return `<span class="tok-diff-meta">${e}</span>`;
+      if (ln.startsWith('@@')) return `<span class="tok-diff-hunk">${e}</span>`;
+      if (ln.startsWith('+')) return `<span class="tok-diff-add">${e}</span>`;
+      if (ln.startsWith('-')) return `<span class="tok-diff-del">${e}</span>`;
+      return e;
+    }).join('\n');
+  }
 
   if (kind === 'html') {
     work = escapeHtml(work)

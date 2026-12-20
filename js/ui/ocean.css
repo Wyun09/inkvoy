@@ -3224,3 +3224,610 @@ html, body {
   grid-template-rows: 1fr;
   opacity: 1;
 }
+
+/* === V1.0.10 THEME-ADAPTIVE CODE, FILE DIFF STRIP, M3 SETTINGS & EDITORIAL HOME === */
+
+/* 1. Minimal Geometric Arc Splash Loader & Global 60fps Smoothness */
+.app-splash {
+  background: var(--bg) !important;
+  transition: opacity 220ms ease, transform 240ms var(--ease-crisp) !important;
+}
+.splash-arc {
+  width: 38px;
+  height: 38px;
+  color: var(--ink);
+  animation: splashSpin 0.9s cubic-bezier(0.4, 0.15, 0.25, 1) infinite;
+}
+.splash-arc-path {
+  stroke-dasharray: 66 42;
+  stroke-dashoffset: 0;
+  animation: splashDash 1.35s ease-in-out infinite;
+}
+@keyframes splashSpin {
+  100% { transform: rotate(360deg); }
+}
+@keyframes splashDash {
+  0% { stroke-dasharray: 28 80; stroke-dashoffset: 0; }
+  50% { stroke-dasharray: 72 36; stroke-dashoffset: -18; }
+  100% { stroke-dasharray: 28 80; stroke-dashoffset: -106; }
+}
+/* Drop costly blur on scrolling tiles so Android WebView holds buttery 60fps */
+.s-group, .s-acc, .s-chip, .notice-bar, .artifact-row, .link-card {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* 2. Theme-Adaptive Code Blocks & Syntax Highlighting (NO hardcoded black in light mode!) */
+:root {
+  --code-surface: #F4F3EE;
+  --code-head-bg: #ECEAE2;
+  --code-border: #E2E0D7;
+  --code-ink: #1D1C19;
+  --code-muted: #76756D;
+  --tok-kw: #0F4C81;
+  --tok-str: #186A4D;
+  --tok-num: #9A4D16;
+  --tok-fn: #4338CA;
+  --tok-cmt: #7D7C73;
+  --tok-attr: #0E7490;
+  --tok-tag: #0F4C81;
+  --diff-add-ink: #15803D;
+  --diff-add-bg: rgba(22, 163, 74, 0.10);
+  --diff-del-ink: #DC2626;
+  --diff-del-bg: rgba(220, 38, 38, 0.09);
+  --diff-hunk-ink: #0E7490;
+}
+[data-theme="dark"] {
+  --code-surface: #16181D;
+  --code-head-bg: #1C1F26;
+  --code-border: #272B34;
+  --code-ink: #E6E8EC;
+  --code-muted: #8E939E;
+  --tok-kw: #7CC4FA;
+  --tok-str: #6EE7B7;
+  --tok-num: #F6AD55;
+  --tok-fn: #A5B4FC;
+  --tok-cmt: #6B7280;
+  --tok-attr: #67E8F9;
+  --tok-tag: #7CC4FA;
+  --diff-add-ink: #4ADE80;
+  --diff-add-bg: rgba(74, 222, 128, 0.13);
+  --diff-del-ink: #F87171;
+  --diff-del-bg: rgba(248, 113, 113, 0.13);
+  --diff-hunk-ink: #67E8F9;
+}
+.code-card {
+  margin: 14px 0 !important;
+  border-radius: 12px !important;
+  overflow: hidden !important;
+  border: 1px solid var(--code-border) !important;
+  background: var(--code-surface) !important;
+  color: var(--code-ink) !important;
+  box-shadow: none !important;
+}
+.code-head {
+  padding: 7px 12px !important;
+  background: var(--code-head-bg) !important;
+  border-bottom: 1px solid var(--code-border) !important;
+}
+.code-lang-pill {
+  color: var(--code-muted) !important;
+  font-family: var(--font-mono) !important;
+  font-size: 11.5px !important;
+}
+.code-meta {
+  color: var(--code-muted) !important;
+  font-family: var(--font-mono) !important;
+  font-size: 11px !important;
+}
+.code-copy {
+  border: 1px solid var(--code-border) !important;
+  background: transparent !important;
+  color: var(--code-muted) !important;
+  font-size: 11.5px !important;
+  padding: 3px 8px !important;
+  border-radius: 7px !important;
+  transition: background 140ms ease, color 140ms ease !important;
+}
+.code-copy:active {
+  background: var(--surface-2) !important;
+  color: var(--ink) !important;
+}
+.code-copy.is-copied {
+  border-color: var(--diff-add-ink) !important;
+  color: var(--diff-add-ink) !important;
+}
+.code-pre {
+  padding: 12px 0 !important;
+  font-size: 12.5px !important;
+  line-height: 1.62 !important;
+  color: var(--code-ink) !important;
+  background: transparent !important;
+}
+.code-line {
+  display: block;
+  padding: 0 14px;
+}
+.code-line.is-diff-add {
+  background: var(--diff-add-bg);
+}
+.code-line.is-diff-del {
+  background: var(--diff-del-bg);
+}
+.tok-diff-add { color: var(--diff-add-ink); font-weight: 500; }
+.tok-diff-del { color: var(--diff-del-ink); }
+.tok-diff-hunk { color: var(--diff-hunk-ink); font-weight: 500; }
+.tok-diff-meta { color: var(--code-muted); font-weight: 600; }
+
+/* 3. Refined Markdown Structural Rendering (Tables, Task Lists, Callouts, Links) */
+.table-wrap {
+  margin: 14px 0 !important;
+  border-radius: 12px !important;
+  border: 1px solid var(--border) !important;
+  background: var(--surface) !important;
+  overflow-x: auto !important;
+  -webkit-overflow-scrolling: touch;
+}
+.table-wrap table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+}
+.table-wrap th {
+  padding: 9px 12px !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  color: var(--ink) !important;
+  background: var(--code-surface) !important;
+  border-bottom: 1px solid var(--border) !important;
+  white-space: nowrap;
+}
+.table-wrap td {
+  padding: 8px 12px !important;
+  color: var(--ink) !important;
+  border-bottom: 1px solid var(--border) !important;
+  line-height: 1.55;
+}
+.md-task-list {
+  list-style: none !important;
+  padding-left: 2px !important;
+}
+.md-task {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 7px !important;
+}
+.md-check {
+  width: 16px;
+  height: 16px;
+  margin-top: 4px;
+  border-radius: 5px;
+  border: 1.5px solid var(--border-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: #FFFFFF;
+}
+.md-task.is-checked .md-check {
+  background: var(--diff-add-ink);
+  border-color: var(--diff-add-ink);
+}
+.md-task.is-checked > span:last-child {
+  color: var(--ink-muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--border-strong);
+}
+
+/* 4. Sleek Single-Layer Compact File Diff Strip (ZERO double-nested boxes!) */
+.artifacts-strip {
+  margin-top: 10px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.artifact-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 12px;
+  background: transparent;
+  border: none;
+  text-align: left;
+  cursor: pointer;
+  transition: background 140ms ease;
+}
+.artifact-row + .artifact-row {
+  border-top: 1px solid var(--border);
+}
+.artifact-row:active {
+  background: var(--surface-2);
+}
+.artifact-row-ic {
+  color: var(--ink-muted);
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.artifact-row-main {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+.artifact-row-name {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.artifact-row-dir {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.78;
+}
+.artifact-row-diff {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.diff-stat.is-add {
+  color: var(--diff-add-ink);
+}
+.diff-stat.is-del {
+  color: var(--diff-del-ink);
+}
+.diff-badge {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--surface-2);
+  color: var(--ink-muted);
+}
+.diff-badge.is-new {
+  background: var(--diff-add-bg);
+  color: var(--diff-add-ink);
+}
+
+/* 5. Slim Matte Notice Bar (ZERO bulky white shadow card!) */
+.notice-bar {
+  max-width: 620px !important;
+  width: calc(100% - 32px) !important;
+  margin: 0 auto 6px !important;
+  padding: 8px 12px !important;
+  border-radius: 12px !important;
+  font-size: 12.5px !important;
+  line-height: 1.45 !important;
+  color: var(--ink-muted) !important;
+  background: #F2F0E9 !important;
+  border: 1px solid var(--border) !important;
+  box-shadow: none !important;
+  gap: 8px !important;
+}
+[data-theme="dark"] .notice-bar {
+  background: #1B1E24 !important;
+  border-color: var(--border) !important;
+  color: #A1A6B2 !important;
+}
+.notice-bar.is-error,
+html:not([data-theme="dark"]) .notice-bar.is-error {
+  background: var(--diff-del-bg) !important;
+  border-color: rgba(220, 38, 38, 0.20) !important;
+  color: var(--diff-del-ink) !important;
+}
+.notice-bar .s-pill, .notice-bar button {
+  padding: 4px 11px !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  border-radius: 999px !important;
+  background: var(--surface) !important;
+  border: 1px solid var(--border-strong) !important;
+  color: var(--ink) !important;
+  box-shadow: none !important;
+}
+
+/* 6. Material 3 Expressive Segmented Settings Page (inspired by Screenshot 4!) */
+.s-shell {
+  background: var(--bg) !important;
+}
+.s-tabs {
+  padding: 10px 16px 8px !important;
+  gap: 6px !important;
+  background: var(--bg) !important;
+  border-bottom: 1px solid var(--border) !important;
+}
+.s-tab {
+  padding: 6px 14px !important;
+  font-size: 13px !important;
+  font-weight: 500 !important;
+  border-radius: 999px !important;
+  border: none !important;
+  background: transparent !important;
+  color: var(--ink-muted) !important;
+  transition: background 160ms ease, color 160ms ease !important;
+}
+.s-tab.active {
+  background: var(--ink) !important;
+  color: var(--bg) !important;
+}
+.s-body {
+  padding: 12px 16px calc(108px + env(safe-area-inset-bottom, 0px)) !important;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.s-pane.active {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+/* M3 Expressive Segmented Stack: 2px gap between crisp white tiles, 20px outer / 6px inner radius */
+.s-group {
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  margin: 0 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 2px !important;
+  overflow: visible !important;
+}
+.s-group > *, .s-group > div > * {
+  border-top: none !important;
+}
+.s-group > .s-row,
+.s-group > .s-metrics,
+.s-group > div > .s-row {
+  background: var(--surface) !important;
+  border-radius: 6px !important;
+  border: none !important;
+}
+.s-group > :first-child {
+  border-top-left-radius: 20px !important;
+  border-top-right-radius: 20px !important;
+}
+.s-group > :last-child {
+  border-bottom-left-radius: 20px !important;
+  border-bottom-right-radius: 20px !important;
+}
+.s-group > :only-child {
+  border-radius: 20px !important;
+}
+.s-row {
+  min-height: 54px !important;
+  padding: 13px 16px !important;
+  gap: 12px !important;
+  transition: background 140ms ease !important;
+}
+.s-row-tap:active {
+  background: var(--surface-2) !important;
+}
+.s-row-title {
+  font-size: 14.5px !important;
+  font-weight: 500 !important;
+  color: var(--ink) !important;
+  letter-spacing: -0.005em;
+}
+.s-row-sub {
+  font-size: 12px !important;
+  color: var(--ink-muted) !important;
+  margin-top: 2px !important;
+}
+.s-acc {
+  background: var(--surface) !important;
+  border: none !important;
+  border-radius: 20px !important;
+  box-shadow: none !important;
+  margin: 0 !important;
+  overflow: hidden !important;
+}
+.s-acc-head {
+  padding: 14px 16px !important;
+  min-height: 54px !important;
+  list-style: none !important;
+}
+.s-acc-body {
+  border-top: 1px solid var(--border) !important;
+  background: var(--surface) !important;
+  padding-bottom: 4px;
+}
+.s-acc-body > * + *, .s-acc-body > div > * + * {
+  border-top: 1px solid var(--border) !important;
+}
+.s-field {
+  padding: 10px 16px !important;
+}
+.s-field input, .s-textarea {
+  font-size: 14px !important;
+}
+.s-pill {
+  background: var(--surface-2) !important;
+  border: none !important;
+  color: var(--ink) !important;
+  padding: 6px 13px !important;
+  font-size: 12.5px !important;
+  font-weight: 500 !important;
+  border-radius: 999px !important;
+}
+.s-pill.primary {
+  background: var(--ink) !important;
+  color: var(--bg) !important;
+}
+.s-pill.full {
+  border-radius: 14px !important;
+  padding: 11px 16px !important;
+}
+.s-seg {
+  background: var(--surface-2) !important;
+  border: none !important;
+  padding: 3px !important;
+}
+.s-seg button.active {
+  background: var(--surface) !important;
+  color: var(--ink) !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08) !important;
+}
+.s-metrics {
+  background: var(--surface) !important;
+}
+.s-metric + .s-metric {
+  border-left: 1px solid var(--border) !important;
+}
+
+/* 7. Calm Editorial Left-Aligned Home Screen (inspired by Screenshot 3!) */
+.home-canvas {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  justify-content: flex-start !important;
+  text-align: left !important;
+  padding: 28px 6px 24px !important;
+  gap: 28px !important;
+  max-width: 540px;
+  margin: 0 auto;
+  width: 100%;
+}
+.home-head {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.home-status-pill {
+  margin-bottom: 10px !important;
+  padding: 4px 10px !important;
+  border-radius: 999px !important;
+  background: var(--surface-2) !important;
+  border: none !important;
+  font-size: 12px !important;
+  color: var(--ink-muted) !important;
+}
+.home-greet-sub {
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--ink-muted);
+  letter-spacing: -0.01em;
+}
+.home-title {
+  margin: 0 !important;
+  font-size: 26px !important;
+  font-weight: 600 !important;
+  line-height: 1.28 !important;
+  letter-spacing: -0.025em !important;
+  color: var(--ink) !important;
+}
+.home-prompts {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.home-prompt-row {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  padding: 4px 6px 4px 0;
+  background: transparent;
+  border: none;
+  text-align: left;
+  cursor: pointer;
+  transition: opacity 150ms ease, transform 150ms var(--ease-crisp);
+}
+.home-prompt-row:active {
+  opacity: 0.65;
+  transform: translateX(2px);
+}
+.home-prompt-bar {
+  width: 4px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  flex-shrink: 0;
+  margin: 3px 0;
+  transition: background 180ms ease;
+}
+.home-prompt-row:active .home-prompt-bar {
+  background: var(--ink);
+}
+.home-prompt-text {
+  font-size: 15px;
+  line-height: 1.52;
+  color: var(--ink);
+  font-weight: 400;
+}
+.home-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 6px;
+}
+.home-act-row {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 11px 10px;
+  border-radius: 12px;
+  background: transparent;
+  border: none;
+  text-align: left;
+  cursor: pointer;
+  transition: background 140ms ease;
+}
+.home-act-row:active {
+  background: var(--surface-2);
+}
+.home-act-ic {
+  color: var(--ink-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+}
+.home-act-title {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+/* Remove Android WebView default blue tap highlight box & ugly focus ring globally */
+*, *::before, *::after {
+  -webkit-tap-highlight-color: transparent !important;
+  tap-highlight-color: transparent !important;
+}
+button, a, summary, [role="button"], [tabindex] {
+  -webkit-tap-highlight-color: transparent !important;
+  outline: none !important;
+}
+/* Ensure Settings M3 cards span full mobile width cleanly */
+.s-body {
+  max-width: 620px !important;
+  width: 100% !important;
+  margin: 0 auto !important;
+  padding: 12px 14px calc(108px + env(safe-area-inset-bottom, 0px)) !important;
+}
+.s-pane, .s-group, .s-acc {
+  width: 100% !important;
+  max-width: none !important;
+}

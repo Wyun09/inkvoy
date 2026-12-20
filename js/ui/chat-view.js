@@ -110,21 +110,47 @@ export function extractArtifacts(turn) {
     const args = tool.args || {};
     if ((name === 'write_file' || name === 'edit_file') && args.path) {
       const p = String(args.path);
+      const ch = tool.result?.change || {};
+      const changeKind = ch.kind || (name === 'edit_file' ? 'modified' : 'created');
+      let added = Number.isFinite(ch.added) ? ch.added : 0;
+      let removed = Number.isFinite(ch.removed) ? ch.removed : 0;
+      if (!Number.isFinite(ch.added) && typeof args.content === 'string') {
+        added = args.content ? args.content.split(/\r?\n/).length : 0;
+      }
+      const prev = map.get(p);
+      const parts = p.split('/');
+      const label = parts.pop() || p;
+      const dir = parts.join('/');
       map.set(p, {
         kind: 'file',
         path: p,
-        label: p.split('/').pop() || p,
-        tag: name === 'write_file' ? '新建' : '已修改',
+        label,
+        dir,
+        changeKind: prev?.changeKind === 'created' ? 'created' : changeKind,
+        added: (prev?.added || 0) + added,
+        removed: (prev?.removed || 0) + removed,
+        unchanged: Boolean(tool.result?.unchanged),
       });
     }
   }
-  return [...map.values()].slice(0, 10);
+  return [...map.values()].slice(0, 12);
 }
 
 function renderCodeLines(code, lang) {
   const html = highlightCode(code, lang);
+  const rawLines = String(code || '').split('\n');
   const lines = html.split('\n');
-  return lines.map((ln) => `<span class="code-line">${ln || ' '}</span>`).join('');
+  const isDiff = ['diff', 'patch'].includes(String(lang || '').toLowerCase());
+  return lines.map((ln, idx) => {
+    let cls = 'code-line';
+    if (isDiff) {
+      const r = rawLines[idx] || '';
+      if (r.startsWith('+') && !r.startsWith('+++')) cls += ' is-diff-add';
+      else if (r.startsWith('-') && !r.startsWith('---')) cls += ' is-diff-del';
+      else if (r.startsWith('@@')) cls += ' is-diff-hunk';
+    }
+    return `<span class="${cls}">${ln || ' '}</span>`;
+  }).join('');
 }
 
 export function renderMarkdown(markdown, streaming = false) {
@@ -194,11 +220,20 @@ export function renderMarkdown(markdown, streaming = false) {
     }
     if (/^[-*+]\s+/.test(trimmed)) {
       const items = [];
+      let isTaskList = false;
       while (i < lines.length && /^[-*+]\s+/.test(lines[i].trim())) {
-        items.push(`<li>${inlineFormat(lines[i].trim().replace(/^[-*+]\s+/, ''))}</li>`);
+        const body = lines[i].trim().replace(/^[-*+]\s+/, '');
+        const tm = /^\[([ xX])\]\s+(.*)$/.exec(body);
+        if (tm) {
+          isTaskList = true;
+          const checked = tm[1].toLowerCase() === 'x';
+          items.push(`<li class="md-task${checked ? ' is-checked' : ''}"><span class="md-check" aria-hidden="true">${checked ? svgIcon('check', 'ic xs') : ''}</span><span>${inlineFormat(tm[2])}</span></li>`);
+        } else {
+          items.push(`<li>${inlineFormat(body)}</li>`);
+        }
         i++;
       }
-      out.push(`<ul>${items.join('')}</ul>`);
+      out.push(`<ul${isTaskList ? ' class="md-task-list"' : ''}>${items.join('')}</ul>`);
       continue;
     }
     const olMatch = /^(\d+)\.\s+/.exec(trimmed);
@@ -449,17 +484,27 @@ function renderArtifactsPanel(turn) {
   const artifacts = extractArtifacts(turn);
   if (!artifacts.length) return '';
   return (
-    `<section class="artifacts-panel" aria-label="本次对话产物">` +
-    `<div class="artifact-grid">` +
-    artifacts.map((item) =>
-      `<button type="button" class="artifact-chip" ${item.kind === 'file' ? `data-open-file="${encodeURIComponent(item.path)}"` : ''}>` +
-      `<span class="artifact-ic">${svgIcon(item.kind === 'file' ? fileIconName(item.label) : 'terminal', 'ic sm')}</span>` +
-      `<span class="artifact-meta"><span class="artifact-name">${escapeHtml(item.label)}</span>` +
-      `<span class="artifact-sub">${escapeHtml(item.path)}</span></span>` +
-      `<span class="artifact-tag">${escapeHtml(item.tag)}</span>` +
-      `</button>`
-    ).join('') +
-    `</div></section>`
+    `<section class="artifacts-strip" aria-label="文件变更">` +
+    artifacts.map((item) => {
+      const addHtml = item.added > 0 ? `<span class="diff-stat is-add">+${item.added}</span>` : '';
+      const delHtml = item.removed > 0 ? `<span class="diff-stat is-del">-${item.removed}</span>` : '';
+      const badgeHtml = item.unchanged
+        ? `<span class="diff-badge">无变更</span>`
+        : (!addHtml && !delHtml)
+          ? `<span class="diff-badge${item.changeKind === 'created' ? ' is-new' : ''}">${item.changeKind === 'created' ? '新建' : '已改'}</span>`
+          : '';
+      return (
+        `<button type="button" class="artifact-row" data-open-file="${encodeURIComponent(item.path)}">` +
+        `<span class="artifact-row-ic">${svgIcon(fileIconName(item.label), 'ic xs')}</span>` +
+        `<span class="artifact-row-main">` +
+        `<span class="artifact-row-name">${escapeHtml(item.label)}</span>` +
+        (item.dir ? `<span class="artifact-row-dir">${escapeHtml(item.dir)}</span>` : '') +
+        `</span>` +
+        `<span class="artifact-row-diff">${addHtml}${delHtml}${badgeHtml}</span>` +
+        `</button>`
+      );
+    }).join('') +
+    `</section>`
   );
 }
 
@@ -1057,13 +1102,18 @@ export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy,
         lastPageCount = 0;
         streamCursor.clear();
         const hr = new Date().getHours();
-        const greeting = hr >= 5 && hr < 12
-          ? '早安，今天处理什么？'
+        const greetSub = hr >= 5 && hr < 12
+          ? '早安'
           : hr >= 12 && hr < 18
-            ? '下午好，从哪里开始？'
+            ? '下午好'
             : hr >= 18
-              ? '晚上好，想推进什么？'
-              : '夜深了，需要协助什么？';
+              ? '晚上好'
+              : '夜深了';
+        const greetMain = hr >= 5 && hr < 12
+          ? '今天准备推进什么？'
+          : hr >= 12 && hr < 18
+            ? '有什么要深入处理的吗？'
+            : '有什么想聊或要推进的？';
         const statusParts = [
           homeMeta?.model || 'DeepSeek',
           homeMeta?.effort ? `思考 ${homeMeta.effort}` : '',
@@ -1072,25 +1122,36 @@ export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy,
         const loopSvg =
           `<svg class="home-nib" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">` +
           `<path d="M7.5 16.5a4.5 4.5 0 0 1 0-9c2.5 0 4.5 3 4.5 4.5s2 4.5 4.5 4.5a4.5 4.5 0 0 0 0-9c-2.5 0-4.5 3-4.5 4.5s-2 4.5-4.5 4.5z"/></svg>`;
-        const starters = [
-          { icon: 'fileCode', title: '代码排查', sub: '定位报错、重构与性能分析', prompt: '帮我排查这段代码的问题并给出精简重构方案：' },
-          { icon: 'globe', title: '联网调研', sub: '检索最新资料并对比方案', prompt: '帮我联网调研并对比以下方案的核心差异：' },
-          { icon: 'terminal', title: '终端与文件', sub: '查看目录、日志与脚本状态', prompt: '帮我检查当前工作区目录并排查最近日志：' },
-          { icon: 'layers', title: '深度拆解', sub: '梳理逻辑、架构与执行清单', prompt: '帮我系统拆解以下问题并给出分步执行方案：' },
+        const suggestions = [
+          { text: '帮我检查当前工作区目录结构，并排查最近一次构建或运行日志', prompt: '帮我检查当前工作区目录并排查最近日志：' },
+          { text: '联网检索最新资料，横向对比几个技术方案的优缺点与选型建议', prompt: '帮我联网调研并对比以下方案的核心差异：' },
+        ];
+        const quickActions = [
+          { icon: 'fileCode', title: '代码排查与重构', prompt: '帮我排查这段代码的问题并给出精简重构方案：' },
+          { icon: 'globe', title: '深度联网调研', prompt: '帮我联网调研并总结最新进展：' },
+          { icon: 'terminal', title: '终端与文件操作', prompt: '帮我查看工作区文件并执行以下操作：' },
+          { icon: 'layers', title: '拆解复杂任务', prompt: '帮我系统拆解以下问题并给出分步执行方案：' },
         ];
         threadEl.innerHTML =
           `<section class="chat-empty home-canvas">` +
           `<div class="home-head">` +
           `<div class="home-status-pill">${loopSvg}<span>${escapeHtml(statusParts.join(' · '))}</span></div>` +
-          `<h1 class="home-title">${escapeHtml(greeting)}</h1>` +
-          `<div class="home-rule"></div>` +
+          `<div class="home-greet-sub">${escapeHtml(greetSub)}</div>` +
+          `<h1 class="home-title">${escapeHtml(greetMain)}</h1>` +
           `</div>` +
-          `<div class="home-grid">` +
-          starters.map((st) =>
-            `<button type="button" class="home-card" data-starter="${encodeURIComponent(st.prompt)}">` +
-            `<span class="home-card-ic">${svgIcon(st.icon, 'ic sm')}</span>` +
-            `<span class="home-card-title">${escapeHtml(st.title)}</span>` +
-            `<span class="home-card-sub">${escapeHtml(st.sub)}</span>` +
+          `<div class="home-prompts">` +
+          suggestions.map((sg) =>
+            `<button type="button" class="home-prompt-row" data-starter="${encodeURIComponent(sg.prompt)}">` +
+            `<span class="home-prompt-bar" aria-hidden="true"></span>` +
+            `<span class="home-prompt-text">${escapeHtml(sg.text)}</span>` +
+            `</button>`
+          ).join('') +
+          `</div>` +
+          `<div class="home-actions">` +
+          quickActions.map((qa) =>
+            `<button type="button" class="home-act-row" data-starter="${encodeURIComponent(qa.prompt)}">` +
+            `<span class="home-act-ic">${svgIcon(qa.icon, 'ic sm')}</span>` +
+            `<span class="home-act-title">${escapeHtml(qa.title)}</span>` +
             `</button>`
           ).join('') +
           `</div>` +
