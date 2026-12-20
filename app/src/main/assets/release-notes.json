@@ -1,15 +1,15 @@
 {
   "appId": "inkvoy",
   "name": "Inkvoy",
-  "version": "1.2.5",
-  "versionCode": 55,
+  "version": "1.2.6",
+  "versionCode": 56,
   "releasedAt": "2026-12-20",
-  "title": "修复内置浏览器 S5 原生代理接管",
-  "notes": "修复 Android WebView 主线程 Chromium 原生代理注入（AwProxyController），内置浏览器全流量走 S5 代理且 AI 仍保持大陆直连。",
+  "title": "修复设置页提示与代理保存反馈、新增三级加号菜单",
+  "notes": "修复设置页保存代理/切换 Toast 风格/预设时无提示的问题，上线 Gemini 陶瓷白单行输入框与加号一二三级推拉菜单。",
   "changelog": [
-    "修复 Chromium WebView 代理注入：改为主线程通过 AwProxyController / SupportLib 原生接管内置浏览器全部 GET/POST/WebSocket 流量走 S5 代理",
-    "AI 请求与 DeepSeek 域名继续走直连绕过列表，避免代理超时",
-    "拦截回退模式下主页面代理失败时明确提示 502 错误，不再静默回落直连",
-    "测试连通性直接显示浏览器代理接管模式、S5 穿透延迟与 AI 直连延迟"
+    "修复设置页中保存 S5 代理、测试连通性、切换 Toast 风格、审核模式与官网同步时无 Toast 提示的问题",
+    "保存代理后实时显示 Chromium 原生代理接管状态与分流状态",
+    "重做加号 + 浮层为陶瓷白一/二/三级推拉菜单，彻底精简菜单层级",
+    "重构 Gemini 风格陶瓷白单行输入框（左加号、中空白输入、右哑光发送键）与内置浏览器主线程 S5 代理接管"
   ]
 }

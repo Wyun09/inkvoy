@@ -44,6 +44,7 @@ export function createSettingsView(container, {
   setCreatorMode = () => {},
   memory = null
 }) {
+  const toast = (...args) => showToast?.(...args);
   let activeView = 'home';
   let accounts = [];
   let processes = [];
@@ -2166,9 +2167,15 @@ export function createSettingsView(container, {
     try {
       const saved = await native('network.save', payload);
       syncProxyUi(saved);
-      toast(saved.mode === 'system' ? '已恢复原生直连' : `代理已生效（${saved.aiDirect ? 'AI 直连 · 浏览器/终端走代理' : '全局代理'}）`);
+      const msg = saved.mode === 'system'
+        ? '已恢复原生直连'
+        : `代理已保存并生效（${saved.webViewProxyApplied ? 'Chromium 原生代理已接管' : '拦截代理模式'} · ${saved.aiDirect ? 'AI 直连' : '全局代理'}）`;
+      if (q('#s-proxy-diag')) q('#s-proxy-diag').textContent = msg;
+      toast(msg);
     } catch (err) {
-      toast(err?.message || '保存代理失败');
+      const em = err?.message || '保存代理失败';
+      if (q('#s-proxy-diag')) q('#s-proxy-diag').textContent = em;
+      toast(em);
     }
   });
   q('#s-proxy-test')?.addEventListener('click', async () => {
