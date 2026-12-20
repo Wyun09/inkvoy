@@ -201,7 +201,7 @@ export function initStudio({ client, native, providers, agentTools, extensions }
         <p class="ctx-model" id="ctx-model-line">当前模型 · 本机估算基准</p>
         <div class="ctx-meter-row">
           <span class="ctx-pct" id="ctx-pct">0%</span>
-          <span class="ctx-tok" id="ctx-tok">0 / 65,536 tokens</span>
+          <span class="ctx-tok" id="ctx-tok">0 / 1,000,000 tokens</span>
         </div>
         <div class="ctx-bar-track"><div class="ctx-bar-fill" id="ctx-bar-fill" style="width:0%"></div></div>
         <div class="ctx-grid" id="ctx-grid"></div>
@@ -526,9 +526,8 @@ export function initStudio({ client, native, providers, agentTools, extensions }
     toast(s.settings.search ? '已开启联网搜索' : '已关闭联网搜索');
     closeToolPop();
   });
-  $('sheet-compact').addEventListener('click', async () => {
-    closeToolPop();
-    try { await client.compact(); toast('上下文已压缩'); } catch (e) { toast(e.message); }
+  $('sheet-compact').addEventListener('click', () => {
+    openContextSheet();
   });
   $('sheet-files').addEventListener('click', () => { closeToolPop(); navigate('files'); });
   $('sheet-terminal').addEventListener('click', () => { closeToolPop(); navigate('terminal'); });
@@ -591,7 +590,7 @@ export function initStudio({ client, native, providers, agentTools, extensions }
   
 
   function renderContextSheet() {
-    const u = client.contextUsage($('composer-input')?.value || '');
+    const u = client.contextUsage($('chat-input')?.value || '');
     const pctEl = $('pop-ctx-pct');
     if (pctEl) pctEl.textContent = `${u.percent}%`;
     if (!$('context-sheet')?.classList.contains('is-open')) return;

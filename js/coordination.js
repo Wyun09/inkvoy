@@ -37,7 +37,7 @@ export function createCoordinator({providers,requestWeb,cancelWeb=()=>{},native,
      let finished=false;
      for(let round=0;round<work.team.rounds;round++){
       if(group.cancelled)throw new Error('协作任务已停止');
-      const capacity=selected.provider?.contextWindow||modelCapabilities(selected.provider).contextWindow||65536;
+      const capacity=selected.provider?.contextWindow||modelCapabilities(selected.provider).contextWindow||1000000;
       if(estimateTokens(JSON.stringify(messages))+estimateTokens(JSON.stringify(readTools))>capacity*.8)throw Object.assign(new Error('子代理上下文已接近此模型容量，保留已完成状态并停止追加请求。'),{code:'worker_context_budget'});
       record.rounds=round+1;record.phase='thinking';await update(record);
       const requestId='worker-'+randomUUID();group.requests.add(requestId);

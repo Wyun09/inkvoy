@@ -4147,3 +4147,280 @@ html:not([data-theme="dark"]) .notice-bar.is-error {
 .artifacts-disc .artifacts-strip {
   margin-top: 6px !important;
 }
+
+/* ==========================================================================
+   v1.2.0: 2-Level Master-Detail Settings Refactor (Zero Top Tab Bar)
+   + Pure-White Borderless Context Management Sheet
+   ========================================================================== */
+.s-view {
+  display: none;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 680px;
+  width: 100%;
+  margin: 0 auto;
+}
+.s-view.active {
+  display: flex;
+  animation: sViewIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes sViewIn {
+  from { opacity: 0; transform: translate3d(0, 6px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+/* Level 1: Top Standalone Hero Card (Gemini-style rounded banner, zero border) */
+.s-hero-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px;
+  border: none !important;
+  border-radius: 26px !important;
+  background: #FFFFFF !important;
+  color: var(--ink) !important;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: none !important;
+  transition: background 140ms ease, transform 120ms ease;
+}
+.s-hero-card:active {
+  background: #EAEEF5 !important;
+  transform: scale(0.992);
+}
+[data-theme="dark"] .s-hero-card {
+  background: #181A20 !important;
+}
+[data-theme="dark"] .s-hero-card:active {
+  background: #22252E !important;
+}
+.s-hero-info {
+  flex: 1;
+  min-width: 0;
+}
+.s-hero-title {
+  font-size: 15.5px;
+  font-weight: 500;
+  color: var(--ink);
+  line-height: 1.3;
+}
+.s-hero-sub {
+  font-size: 12.5px;
+  color: var(--ink-muted);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.s-hero-badge {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--ink-secondary);
+  background: #F3F5F8;
+  padding: 5px 11px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+[data-theme="dark"] .s-hero-badge {
+  background: #252933;
+  color: #D8DCE6;
+}
+
+/* Level 1: Segmented Menu Stack (2px micro-gaps, 22px outer / 6px inner radii) */
+.s-menu-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.s-menu-item {
+  width: 100%;
+  min-height: 58px;
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  padding: 15px 18px;
+  border: none !important;
+  border-radius: 6px !important;
+  background: #FFFFFF !important;
+  color: var(--ink) !important;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: none !important;
+  transition: background 140ms ease;
+}
+.s-menu-item:first-child {
+  border-top-left-radius: 22px !important;
+  border-top-right-radius: 22px !important;
+}
+.s-menu-item:last-child {
+  border-bottom-left-radius: 22px !important;
+  border-bottom-right-radius: 22px !important;
+}
+.s-menu-item:only-child {
+  border-radius: 22px !important;
+}
+.s-menu-item:active {
+  background: #EAEEF5 !important;
+}
+[data-theme="dark"] .s-menu-item {
+  background: #181A20 !important;
+}
+[data-theme="dark"] .s-menu-item:active {
+  background: #22252E !important;
+}
+.s-menu-ic {
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink);
+  opacity: 0.86;
+  flex-shrink: 0;
+}
+.s-menu-ic .ic {
+  width: 21px;
+  height: 21px;
+}
+.s-menu-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.s-menu-val {
+  font-size: 12.5px;
+  color: var(--ink-muted);
+  flex-shrink: 0;
+  max-width: 110px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Level 2: Sticky Sub-Page Back Header & Section Titles */
+.s-sub-head {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 0 8px;
+  margin-bottom: -4px;
+  background: #F3F5F8;
+}
+[data-theme="dark"] .s-sub-head {
+  background: #0E0F12;
+}
+.s-back-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  border: none !important;
+  background: #FFFFFF !important;
+  color: var(--ink) !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  box-shadow: none !important;
+}
+.s-back-btn:active {
+  background: #EAEEF5 !important;
+}
+[data-theme="dark"] .s-back-btn {
+  background: #181A20 !important;
+}
+.s-sub-title {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--ink);
+  letter-spacing: -0.01em;
+}
+.s-sec-title {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink-muted);
+  padding: 4px 6px 0;
+  margin-bottom: -6px;
+}
+
+/* Level 2: Form Card Group (unified pure-white borderless container) */
+.s-group.s-form-card {
+  background: #FFFFFF !important;
+  border-radius: 20px !important;
+  padding: 8px 0 !important;
+  gap: 0 !important;
+  overflow: hidden !important;
+}
+[data-theme="dark"] .s-group.s-form-card {
+  background: #181A20 !important;
+}
+.s-group.s-form-card > .s-row {
+  border-radius: 0 !important;
+}
+.s-group.s-form-card .s-presets {
+  padding: 6px 16px 10px;
+}
+.s-group.s-form-card .s-field input,
+.s-group.s-form-card .s-textarea {
+  background: #F3F5F8 !important;
+  border: none !important;
+  border-radius: 12px !important;
+  padding: 10px 12px !important;
+}
+[data-theme="dark"] .s-group.s-form-card .s-field input,
+[data-theme="dark"] .s-group.s-form-card .s-textarea {
+  background: #22252E !important;
+}
+
+/* Pure-White Borderless Context Management Bottom Sheet */
+.ctx-sheet {
+  background: #FFFFFF !important;
+  border: none !important;
+  border-radius: 26px 26px 0 0 !important;
+}
+[data-theme="dark"] .ctx-sheet {
+  background: #16181E !important;
+}
+.ctx-cell {
+  background: #F3F5F8 !important;
+  border: none !important;
+  border-radius: 14px !important;
+}
+[data-theme="dark"] .ctx-cell {
+  background: #20232C !important;
+}
+.ctx-sheet .s-group > .s-row,
+.ctx-sheet .ctx-limits {
+  background: #F3F5F8 !important;
+  border: none !important;
+}
+[data-theme="dark"] .ctx-sheet .s-group > .s-row,
+[data-theme="dark"] .ctx-sheet .ctx-limits {
+  background: #20232C !important;
+}
+.ctx-sheet .s-chip {
+  background: #FFFFFF !important;
+  border: none !important;
+}
+[data-theme="dark"] .ctx-sheet .s-chip {
+  background: #2A2E39 !important;
+}
+.s-group.s-form-card .s-chip {
+  background: #F3F5F8 !important;
+  border: none !important;
+  color: var(--ink) !important;
+}
+[data-theme="dark"] .s-group.s-form-card .s-chip {
+  background: #252933 !important;
+  color: #E5E7EB !important;
+}

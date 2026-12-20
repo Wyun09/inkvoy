@@ -11,6 +11,11 @@ const PRESETS = [
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+const VIEW_ALIASES = {
+  connect: 'models',
+  prefs: 'display'
+};
+
 export function createSettingsView(container, {
   providers,
   extensions,
@@ -25,31 +30,93 @@ export function createSettingsView(container, {
   getSessionId,
   openContext
 }) {
-  let activeTab = 'connect';
+  let activeView = 'home';
   let accounts = [];
   let processes = [];
   let fileChanges = [];
   let fetchedModels = [];
-  let envStatusText = '正在检测本机运行环境…';
+  let envStatusText = '本机直连模式可用';
   let fullscreenOn = false;
-  let searchPolicy = 'auto';
+  let searchPolicy = 'on';
   let agentPolicy = 'strict';
   let uiScale = '100';
   let orientation = 'auto';
 
+  const subHead = title => `
+    <div class="s-sub-head">
+      <button type="button" class="s-back-btn" data-sback aria-label="返回设置">
+        ${svgIcon('arrowLeft', 'ic sm')}
+      </button>
+      <div class="s-sub-title">${esc(title)}</div>
+    </div>
+  `;
+
   container.innerHTML = `
     <div class="s-shell">
-      <div class="s-tabs" role="tablist" aria-label="设置分类">
-        <button type="button" class="s-tab active" data-stab="connect">连接</button>
-        <button type="button" class="s-tab" data-stab="gateway">网关</button>
-        <button type="button" class="s-tab" data-stab="extensions">扩展</button>
-        <button type="button" class="s-tab" data-stab="workspace">工作区</button>
-        <button type="button" class="s-tab" data-stab="prefs">偏好</button>
-      </div>
-
       <div class="s-body">
-        <!-- TAB 1: 连接 -->
-        <div class="s-pane active" data-spane="connect">
+        <!-- LEVEL 1: SETTINGS HOME MENU (Master-Detail, Zero Top Tabs) -->
+        <div class="s-view active" data-sview="home">
+          <button type="button" class="s-hero-card" data-snav="models">
+            <span class="s-menu-ic">${svgIcon('cpu', 'ic')}</span>
+            <div class="s-hero-info">
+              <div class="s-hero-title">模型与通道</div>
+              <div class="s-hero-sub" id="s-home-model-sub">DeepSeek 网页通道</div>
+            </div>
+            <span class="s-hero-badge" id="s-home-model-badge">网页</span>
+          </button>
+
+          <div class="s-menu-group">
+            <button type="button" class="s-menu-item" data-snav="models">
+              <span class="s-menu-ic">${svgIcon('layers', 'ic')}</span>
+              <span class="s-menu-title">模型与接口</span>
+              <span class="s-menu-val" id="s-home-providers-val">默认</span>
+              <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
+            </button>
+            <button type="button" class="s-menu-item" data-snav="chat">
+              <span class="s-menu-ic">${svgIcon('chat', 'ic')}</span>
+              <span class="s-menu-title">对话与上下文</span>
+              <span class="s-menu-val" id="s-home-chat-val">联网开</span>
+              <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
+            </button>
+            <button type="button" class="s-menu-item" data-snav="gateway">
+              <span class="s-menu-ic">${svgIcon('terminal', 'ic')}</span>
+              <span class="s-menu-title">本机 API 网关</span>
+              <span class="s-menu-val" id="s-home-gw-val">未启动</span>
+              <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
+            </button>
+            <button type="button" class="s-menu-item" data-snav="extensions">
+              <span class="s-menu-ic">${svgIcon('puzzle', 'ic')}</span>
+              <span class="s-menu-title">扩展与浏览器</span>
+              <span class="s-menu-val" id="s-home-ext-val"></span>
+              <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
+            </button>
+            <button type="button" class="s-menu-item" data-snav="workspace">
+              <span class="s-menu-ic">${svgIcon('folder', 'ic')}</span>
+              <span class="s-menu-title">工作区与运行环境</span>
+              <span class="s-menu-val" id="s-home-env-val"></span>
+              <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
+            </button>
+          </div>
+
+          <div class="s-menu-group">
+            <button type="button" class="s-menu-item" data-snav="display">
+              <span class="s-menu-ic">${svgIcon('sun', 'ic')}</span>
+              <span class="s-menu-title">外观与显示</span>
+              <span class="s-menu-val" id="s-home-theme-val">浅色</span>
+              <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
+            </button>
+            <button type="button" class="s-menu-item" data-snav="system">
+              <span class="s-menu-ic">${svgIcon('shield', 'ic')}</span>
+              <span class="s-menu-title">系统权限与数据</span>
+              <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- LEVEL 2: SUB-PAGE 1 — 模型与接口 -->
+        <div class="s-view" data-sview="models">
+          ${subHead('模型与接口')}
+          <div class="s-sec-title">当前通道</div>
           <div class="s-group">
             <div class="s-row">
               <span class="s-row-ic">${svgIcon('globe', 'ic sm')}</span>
@@ -65,7 +132,7 @@ export function createSettingsView(container, {
             <div class="s-row">
               <span class="s-row-ic">${svgIcon('layers', 'ic sm')}</span>
               <div class="s-row-info">
-                <div class="s-row-title">当前通道</div>
+                <div class="s-row-title">使用中的模型</div>
                 <div class="s-row-sub" id="s-current-model">DeepSeek 网页通道</div>
               </div>
               <button type="button" class="s-pill" id="s-use-web">切回网页</button>
@@ -76,109 +143,105 @@ export function createSettingsView(container, {
             <div id="s-providers-list"></div>
           </div>
 
-          <details class="s-acc">
-            <summary class="s-acc-head">
-              <span class="s-row-ic">${svgIcon('plus', 'ic sm')}</span>
-              <div class="s-row-info">
-                <div class="s-row-title">添加自定义 API</div>
-                <div class="s-row-sub">OpenAI / Anthropic / DeepSeek / Ollama</div>
-              </div>
-              <span class="s-acc-chev">${svgIcon('chevronRight', 'ic sm')}</span>
-            </summary>
-            <div class="s-acc-body">
-              <div class="s-presets" id="s-presets">
-                ${PRESETS.map((p, i) => `<button type="button" class="s-chip" data-preset="${i}">${esc(p.label)}</button>`).join('')}
-              </div>
-              <div class="s-field">
-                <label for="s-api-name">名称</label>
-                <input id="s-api-name" placeholder="例如 DeepSeek API / OpenAI">
-              </div>
-              <div class="s-field">
-                <label for="s-api-endpoint">接口地址</label>
-                <input id="s-api-endpoint" placeholder="https://api.deepseek.com/v1">
-              </div>
-              <div class="s-field">
-                <label for="s-api-key">API Key</label>
-                <input id="s-api-key" type="password" placeholder="sk-...（仅加密保存在本机）">
-              </div>
-              <div class="s-field">
-                <label for="s-api-model">模型 ID</label>
-                <div class="s-inline-input">
-                  <input id="s-api-model" placeholder="deepseek-chat">
-                  <button type="button" class="s-pill" id="s-fetch-models">获取模型</button>
-                </div>
-              </div>
-              <div id="s-fetched-models" class="s-model-chips" style="display:none"></div>
-              <div class="s-row">
-                <div class="s-row-info">
-                  <div class="s-row-title">深度思考与视觉能力</div>
-                </div>
-                <button type="button" class="micro-switch on" id="s-api-reasoning" role="switch" aria-checked="true"></button>
-              </div>
-              <div class="s-row s-row-center">
-                <button type="button" class="s-pill primary full" id="s-api-save">保存并设为当前模型</button>
+          <div class="s-sec-title">添加自定义 API</div>
+          <div class="s-group s-form-card">
+            <div class="s-presets" id="s-presets">
+              ${PRESETS.map((p, i) => `<button type="button" class="s-chip" data-preset="${i}">${esc(p.label)}</button>`).join('')}
+            </div>
+            <div class="s-field">
+              <label for="s-api-name">名称</label>
+              <input id="s-api-name" placeholder="例如 DeepSeek API / OpenAI">
+            </div>
+            <div class="s-field">
+              <label for="s-api-endpoint">接口地址</label>
+              <input id="s-api-endpoint" placeholder="https://api.deepseek.com/v1">
+            </div>
+            <div class="s-field">
+              <label for="s-api-key">API Key</label>
+              <input id="s-api-key" type="password" placeholder="sk-...（仅加密保存在本机）">
+            </div>
+            <div class="s-field">
+              <label for="s-api-model">模型 ID</label>
+              <div class="s-inline-input">
+                <input id="s-api-model" placeholder="deepseek-chat">
+                <button type="button" class="s-pill" id="s-fetch-models">获取模型</button>
               </div>
             </div>
-          </details>
+            <div id="s-fetched-models" class="s-model-chips" style="display:none"></div>
+            <div class="s-row">
+              <div class="s-row-info">
+                <div class="s-row-title">深度思考与视觉能力</div>
+              </div>
+              <button type="button" class="micro-switch on" id="s-api-reasoning" role="switch" aria-checked="true"></button>
+            </div>
+            <div class="s-row s-row-center">
+              <button type="button" class="s-pill primary full" id="s-api-save">保存并设为当前模型</button>
+            </div>
+          </div>
 
-          <details class="s-acc" id="s-acc-chatgpt">
-            <summary class="s-acc-head">
+          <div class="s-sec-title">ChatGPT 账号授权</div>
+          <div class="s-group">
+            <div class="s-row">
               <span class="s-row-ic">${svgIcon('user', 'ic sm')}</span>
               <div class="s-row-info">
-                <div class="s-row-title">ChatGPT 账号授权</div>
+                <div class="s-row-title">官方网页授权</div>
                 <div class="s-row-sub" id="s-acct-count">通过官方网页授权使用</div>
               </div>
-              <span class="s-acc-chev">${svgIcon('chevronRight', 'ic sm')}</span>
-            </summary>
-            <div class="s-acc-body">
-              <div id="s-accounts-list"></div>
-              <div class="s-row">
-                <div class="s-row-info"><div class="s-row-title">账号管理</div></div>
-                <div class="s-row-actions">
-                  <button type="button" class="s-pill" id="s-acct-usage">用量</button>
-                  <button type="button" class="s-pill primary" id="s-acct-login">授权登录</button>
-                </div>
+              <div class="s-row-actions">
+                <button type="button" class="s-pill" id="s-acct-usage">用量</button>
+                <button type="button" class="s-pill primary" id="s-acct-login">登录</button>
               </div>
             </div>
-          </details>
-
-          <details class="s-acc">
-            <summary class="s-acc-head">
-              <span class="s-row-ic">${svgIcon('sliders', 'ic sm')}</span>
-              <div class="s-row-info">
-                <div class="s-row-title">对话策略与上下文</div>
-                <div class="s-row-sub">上下文容量、搜索策略、Agent 协议</div>
-              </div>
-              <span class="s-acc-chev">${svgIcon('chevronRight', 'ic sm')}</span>
-            </summary>
-            <div class="s-acc-body">
-              <button type="button" class="s-row s-row-tap" id="s-open-context">
-                <div class="s-row-info">
-                  <div class="s-row-title">上下文管理</div>
-                  <div class="s-row-sub">Token 占用、自动压缩与无损恢复</div>
-                </div>
-                <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
-              </button>
-              <div class="s-row">
-                <div class="s-row-info"><div class="s-row-title">联网搜索</div></div>
-                <div class="s-seg" id="s-search-policy">
-                  <button type="button" class="active" data-val="on">开启</button>
-                  <button type="button" data-val="off">关闭</button>
-                </div>
-              </div>
-              <div class="s-row">
-                <div class="s-row-info"><div class="s-row-title">Agent 协议</div></div>
-                <div class="s-seg" id="s-agent-policy">
-                  <button type="button" class="active" data-val="strict">严格</button>
-                  <button type="button" data-val="compat">兼容</button>
-                </div>
-              </div>
-            </div>
-          </details>
+            <div id="s-accounts-list"></div>
+          </div>
         </div>
 
-        <!-- TAB 2: 网关 -->
-        <div class="s-pane" data-spane="gateway">
+        <!-- LEVEL 2: SUB-PAGE 2 — 对话与上下文 -->
+        <div class="s-view" data-sview="chat">
+          ${subHead('对话与上下文')}
+          <div class="s-sec-title">上下文管理</div>
+          <div class="s-group">
+            <button type="button" class="s-row s-row-tap" id="s-open-context">
+              <span class="s-row-ic">${svgIcon('sliders', 'ic sm')}</span>
+              <div class="s-row-info">
+                <div class="s-row-title">上下文容量与压缩</div>
+                <div class="s-row-sub">Token 占用、自动压缩与无损恢复</div>
+              </div>
+              <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
+            </button>
+          </div>
+
+          <div class="s-sec-title">默认策略</div>
+          <div class="s-group">
+            <div class="s-row">
+              <span class="s-row-ic">${svgIcon('globe', 'ic sm')}</span>
+              <div class="s-row-info">
+                <div class="s-row-title">联网搜索</div>
+                <div class="s-row-sub">新会话默认开启实时联网</div>
+              </div>
+              <div class="s-seg" id="s-search-policy">
+                <button type="button" class="active" data-val="on">开启</button>
+                <button type="button" data-val="off">关闭</button>
+              </div>
+            </div>
+            <div class="s-row">
+              <span class="s-row-ic">${svgIcon('check', 'ic sm')}</span>
+              <div class="s-row-info">
+                <div class="s-row-title">Agent 协议</div>
+                <div class="s-row-sub">工具调用参数校验严格程度</div>
+              </div>
+              <div class="s-seg" id="s-agent-policy">
+                <button type="button" class="active" data-val="strict">严格</button>
+                <button type="button" data-val="compat">兼容</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- LEVEL 2: SUB-PAGE 3 — 本机 API 网关 -->
+        <div class="s-view" data-sview="gateway">
+          ${subHead('本机 API 网关')}
+          <div class="s-sec-title">服务状态</div>
           <div class="s-group">
             <div class="s-row">
               <span class="s-row-ic">${svgIcon('terminal', 'ic sm')}</span>
@@ -194,7 +257,8 @@ export function createSettingsView(container, {
               <div class="s-metric"><span class="s-metric-val" id="s-gw-ttft">--</span><span class="s-metric-k">平均首字</span></div>
             </div>
             <div class="s-row">
-              <span class="s-row-ic">${svgIcon('check', 'ic sm')}</span><div class="s-row-info"><div class="s-row-title">通道检测</div></div>
+              <span class="s-row-ic">${svgIcon('check', 'ic sm')}</span>
+              <div class="s-row-info"><div class="s-row-title">通道检测</div></div>
               <div class="s-row-actions">
                 <button type="button" class="s-pill" id="s-gw-inspect">自检</button>
                 <button type="button" class="s-pill primary" id="s-gw-test">自测</button>
@@ -202,111 +266,99 @@ export function createSettingsView(container, {
             </div>
           </div>
 
-          <details class="s-acc">
-            <summary class="s-acc-head">
+          <div class="s-sec-title">外接客户端配置（点击复制）</div>
+          <div class="s-group">
+            <button type="button" class="s-row s-row-tap" data-copy-field="url">
+              <span class="s-row-ic">${svgIcon('link', 'ic sm')}</span>
+              <div class="s-row-info"><div class="s-row-title">API 地址</div><div class="s-row-sub">http://127.0.0.1:8787/v1（无需密钥）</div></div>
+              <span class="s-row-chev">${svgIcon('copy', 'ic sm')}</span>
+            </button>
+            <button type="button" class="s-row s-row-tap" data-copy-field="model">
+              <span class="s-row-ic">${svgIcon('cpu', 'ic sm')}</span>
+              <div class="s-row-info"><div class="s-row-title">模型名称</div><div class="s-row-sub">deepseek-web</div></div>
+              <span class="s-row-chev">${svgIcon('copy', 'ic sm')}</span>
+            </button>
+            <button type="button" class="s-row s-row-tap" data-copy-field="config">
               <span class="s-row-ic">${svgIcon('fileCode', 'ic sm')}</span>
-              <div class="s-row-info">
-                <div class="s-row-title">外接客户端配置</div>
-                <div class="s-row-sub">点击复制地址、模型或 Claude Code 配置</div>
-              </div>
-              <span class="s-acc-chev">${svgIcon('chevronRight', 'ic sm')}</span>
-            </summary>
-            <div class="s-acc-body">
-              <button type="button" class="s-row s-row-tap" data-copy-field="url">
-                <div class="s-row-info"><div class="s-row-title">API 地址</div><div class="s-row-sub">http://127.0.0.1:8787/v1（无需密钥）</div></div>
-                <span class="s-row-chev">${svgIcon('copy', 'ic sm')}</span>
-              </button>
-              <button type="button" class="s-row s-row-tap" data-copy-field="model">
-                <div class="s-row-info"><div class="s-row-title">模型名称</div><div class="s-row-sub">deepseek-web</div></div>
-                <span class="s-row-chev">${svgIcon('copy', 'ic sm')}</span>
-              </button>
-              <button type="button" class="s-row s-row-tap" data-copy-field="config">
-                <div class="s-row-info"><div class="s-row-title">OpenAI 客户端配置</div></div>
-                <span class="s-row-chev">${svgIcon('copy', 'ic sm')}</span>
-              </button>
-              <button type="button" class="s-row s-row-tap" data-copy-field="claude">
-                <div class="s-row-info"><div class="s-row-title">Claude Code 环境变量</div></div>
-                <span class="s-row-chev">${svgIcon('copy', 'ic sm')}</span>
-              </button>
-              <button type="button" class="s-row s-row-tap" data-copy-field="diagnostics">
-                <div class="s-row-info"><div class="s-row-title">诊断日志摘要</div></div>
-                <span class="s-row-chev">${svgIcon('copy', 'ic sm')}</span>
-              </button>
-            </div>
-          </details>
+              <div class="s-row-info"><div class="s-row-title">OpenAI 客户端配置</div></div>
+              <span class="s-row-chev">${svgIcon('copy', 'ic sm')}</span>
+            </button>
+            <button type="button" class="s-row s-row-tap" data-copy-field="claude">
+              <span class="s-row-ic">${svgIcon('terminal', 'ic sm')}</span>
+              <div class="s-row-info"><div class="s-row-title">Claude Code 环境变量</div></div>
+              <span class="s-row-chev">${svgIcon('copy', 'ic sm')}</span>
+            </button>
+            <button type="button" class="s-row s-row-tap" data-copy-field="diagnostics">
+              <span class="s-row-ic">${svgIcon('alert', 'ic sm')}</span>
+              <div class="s-row-info"><div class="s-row-title">诊断日志摘要</div></div>
+              <span class="s-row-chev">${svgIcon('copy', 'ic sm')}</span>
+            </button>
+          </div>
         </div>
 
-        <!-- TAB 3: 扩展 -->
-        <div class="s-pane" data-spane="extensions">
+        <!-- LEVEL 2: SUB-PAGE 4 — 扩展与浏览器 -->
+        <div class="s-view" data-sview="extensions">
+          ${subHead('扩展与浏览器')}
+          <div class="s-sec-title">内置浏览器</div>
           <div class="s-group">
             <button type="button" class="s-row s-row-tap" id="s-open-computer">
+              <span class="s-row-ic">${svgIcon('globe', 'ic sm')}</span>
               <div class="s-row-info"><div class="s-row-title">电脑模式 / 虚拟浏览器</div><div class="s-row-sub">预览 :5173、运行脚本、AI 操控</div></div>
               <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
             </button>
             <button type="button" class="s-row s-row-tap" id="s-open-browser">
-              <span class="s-row-ic">${svgIcon('external', 'ic sm')}</span><div class="s-row-info"><div class="s-row-title">DeepSeek 专用浏览器</div><div class="s-row-sub">登录或刷新网页会话</div></div>
+              <span class="s-row-ic">${svgIcon('external', 'ic sm')}</span>
+              <div class="s-row-info"><div class="s-row-title">DeepSeek 专用浏览器</div><div class="s-row-sub">登录或刷新网页会话</div></div>
               <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
             </button>
           </div>
 
-          <details class="s-acc" id="s-acc-mcp">
-            <summary class="s-acc-head">
-              <div class="s-row-info">
-                <div class="s-row-title">MCP 工具服务</div>
-                <div class="s-row-sub" id="s-mcp-count">添加或管理 MCP 服务</div>
+          <div class="s-sec-title">MCP 工具服务 · <span id="s-mcp-count">添加或管理</span></div>
+          <div class="s-group s-form-card">
+            <div class="s-field">
+              <div class="s-inline-input">
+                <input id="s-mcp-input" placeholder="粘贴 MCP 链接、npx 命令或 JSON">
+                <button type="button" class="s-pill primary" id="s-mcp-add">添加</button>
               </div>
-              <span class="s-acc-chev">${svgIcon('chevronRight', 'ic sm')}</span>
-            </summary>
-            <div class="s-acc-body">
-              <div class="s-field">
-                <div class="s-inline-input">
-                  <input id="s-mcp-input" placeholder="粘贴 MCP 链接、npx 命令或 JSON">
-                  <button type="button" class="s-pill primary" id="s-mcp-add">添加</button>
-                </div>
-              </div>
-              <div id="s-mcp-list"></div>
             </div>
-          </details>
+            <div id="s-mcp-list"></div>
+          </div>
 
-          <details class="s-acc" id="s-acc-plugins">
-            <summary class="s-acc-head">
-              <div class="s-row-info">
-                <div class="s-row-title">插件与技能（Skills）</div>
-                <div class="s-row-sub" id="s-plugin-count">导入 ZIP、GitHub 或自建技能</div>
-              </div>
-              <span class="s-acc-chev">${svgIcon('chevronRight', 'ic sm')}</span>
-            </summary>
-            <div class="s-acc-body">
-              <div id="s-plugin-list"></div>
-              <button type="button" class="s-row s-row-tap" id="s-plugin-zip">
-                <div class="s-row-info"><div class="s-row-title">导入本地插件 ZIP</div></div>
-                <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
-              </button>
-              <div class="s-field">
-                <label for="s-plugin-url">从 GitHub 链接导入</label>
-                <div class="s-inline-input">
-                  <input id="s-plugin-url" placeholder="https://github.com/owner/repo">
-                  <button type="button" class="s-pill" id="s-plugin-url-btn">导入</button>
-                </div>
-              </div>
-              <div class="s-field">
-                <label for="s-skill-name">自建技能</label>
-                <input id="s-skill-name" placeholder="技能名称">
-                <textarea id="s-skill-body" class="s-textarea" rows="2" placeholder="输入技能指令内容…"></textarea>
-                <div style="display:flex;justify-content:flex-end;margin-top:4px">
-                  <button type="button" class="s-pill primary" id="s-skill-save">保存</button>
-                </div>
+          <div class="s-sec-title">插件与技能 · <span id="s-plugin-count">导入或自建</span></div>
+          <div class="s-group s-form-card">
+            <div id="s-plugin-list"></div>
+            <button type="button" class="s-row s-row-tap" id="s-plugin-zip">
+              <span class="s-row-ic">${svgIcon('download', 'ic sm')}</span>
+              <div class="s-row-info"><div class="s-row-title">导入本地插件 ZIP</div></div>
+              <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
+            </button>
+            <div class="s-field">
+              <label for="s-plugin-url">从 GitHub 链接导入</label>
+              <div class="s-inline-input">
+                <input id="s-plugin-url" placeholder="https://github.com/owner/repo">
+                <button type="button" class="s-pill" id="s-plugin-url-btn">导入</button>
               </div>
             </div>
-          </details>
+            <div class="s-field">
+              <label for="s-skill-name">自建技能</label>
+              <input id="s-skill-name" placeholder="技能名称">
+              <textarea id="s-skill-body" class="s-textarea" rows="2" placeholder="输入技能指令内容…"></textarea>
+              <div style="display:flex;justify-content:flex-end;margin-top:6px">
+                <button type="button" class="s-pill primary" id="s-skill-save">保存</button>
+              </div>
+            </div>
+          </div>
         </div>
 
-        <!-- TAB 4: 工作区 -->
-        <div class="s-pane" data-spane="workspace">
+        <!-- LEVEL 2: SUB-PAGE 5 — 工作区与运行环境 -->
+        <div class="s-view" data-sview="workspace">
+          ${subHead('工作区与运行环境')}
+          <div class="s-sec-title">本机运行环境</div>
           <div class="s-group">
             <div class="s-row">
+              <span class="s-row-ic">${svgIcon('terminal', 'ic sm')}</span>
               <div class="s-row-info">
-                <div class="s-row-title">本机运行环境</div>
+                <div class="s-row-title">运行环境状态</div>
                 <div class="s-row-sub" id="s-env-status">${esc(envStatusText)}</div>
               </div>
               <div class="s-row-actions">
@@ -316,69 +368,57 @@ export function createSettingsView(container, {
             </div>
           </div>
 
-          <details class="s-acc">
-            <summary class="s-acc-head">
-              <div class="s-row-info">
-                <div class="s-row-title">环境包与离线镜像</div>
-                <div class="s-row-sub">可选工具链管理与导入</div>
-              </div>
-              <span class="s-acc-chev">${svgIcon('chevronRight', 'ic sm')}</span>
-            </summary>
-            <div class="s-acc-body">
-              <button type="button" class="s-row s-row-tap" id="s-env-packages">
-                <div class="s-row-info"><div class="s-row-title">环境包与工具链</div></div>
-                <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
-              </button>
-              <button type="button" class="s-row s-row-tap" id="s-env-import">
-                <div class="s-row-info"><div class="s-row-title">导入离线环境包</div></div>
-                <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
-              </button>
-              <button type="button" class="s-row s-row-tap" id="s-env-download">
-                <div class="s-row-info"><div class="s-row-title">在线下载扩展环境</div></div>
-                <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
-              </button>
-            </div>
-          </details>
+          <div class="s-sec-title">环境包与离线镜像</div>
+          <div class="s-group">
+            <button type="button" class="s-row s-row-tap" id="s-env-packages">
+              <span class="s-row-ic">${svgIcon('layers', 'ic sm')}</span>
+              <div class="s-row-info"><div class="s-row-title">环境包与工具链</div></div>
+              <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
+            </button>
+            <button type="button" class="s-row s-row-tap" id="s-env-import">
+              <span class="s-row-ic">${svgIcon('folder', 'ic sm')}</span>
+              <div class="s-row-info"><div class="s-row-title">导入离线环境包</div></div>
+              <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
+            </button>
+            <button type="button" class="s-row s-row-tap" id="s-env-download">
+              <span class="s-row-ic">${svgIcon('download', 'ic sm')}</span>
+              <div class="s-row-info"><div class="s-row-title">在线下载扩展环境</div></div>
+              <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
+            </button>
+          </div>
 
-          <details class="s-acc" id="s-acc-proc">
-            <summary class="s-acc-head">
-              <div class="s-row-info">
-                <div class="s-row-title">常驻后台进程</div>
-                <div class="s-row-sub" id="s-proc-sub">展开查看或停止后台服务</div>
-              </div>
-              <span class="s-acc-chev">${svgIcon('chevronRight', 'ic sm')}</span>
-            </summary>
-            <div class="s-acc-body">
-              <div class="s-row">
-                <div class="s-row-info"><div class="s-row-sub">当前工作区进程</div></div>
-                <button type="button" class="s-pill" id="s-proc-refresh">刷新</button>
-              </div>
-              <div id="s-proc-list"></div>
-            </div>
-          </details>
-
-          <details class="s-acc" id="s-acc-chg">
-            <summary class="s-acc-head">
-              <div class="s-row-info">
-                <div class="s-row-title">工作区文件变更</div>
-                <div class="s-row-sub" id="s-chg-sub">展开查看或还原近期修改</div>
-              </div>
-              <span class="s-acc-chev">${svgIcon('chevronRight', 'ic sm')}</span>
-            </summary>
-            <div class="s-acc-body">
-              <div class="s-row">
-                <div class="s-row-info"><div class="s-row-sub">近期 AI 修改记录</div></div>
-                <button type="button" class="s-pill" id="s-chg-refresh">刷新</button>
-              </div>
-              <div id="s-chg-list"></div>
-            </div>
-          </details>
-        </div>
-
-        <!-- TAB 5: 偏好 -->
-        <div class="s-pane" data-spane="prefs">
+          <div class="s-sec-title">常驻后台进程</div>
           <div class="s-group">
             <div class="s-row">
+              <div class="s-row-info">
+                <div class="s-row-title">后台服务</div>
+                <div class="s-row-sub" id="s-proc-sub">当前工作区进程</div>
+              </div>
+              <button type="button" class="s-pill" id="s-proc-refresh">刷新</button>
+            </div>
+            <div id="s-proc-list"></div>
+          </div>
+
+          <div class="s-sec-title">工作区文件变更</div>
+          <div class="s-group">
+            <div class="s-row">
+              <div class="s-row-info">
+                <div class="s-row-title">近期修改记录</div>
+                <div class="s-row-sub" id="s-chg-sub">查看或还原近期 AI 修改</div>
+              </div>
+              <button type="button" class="s-pill" id="s-chg-refresh">刷新</button>
+            </div>
+            <div id="s-chg-list"></div>
+          </div>
+        </div>
+
+        <!-- LEVEL 2: SUB-PAGE 6 — 外观与显示 -->
+        <div class="s-view" data-sview="display">
+          ${subHead('外观与显示')}
+          <div class="s-sec-title">界面风格</div>
+          <div class="s-group">
+            <div class="s-row">
+              <span class="s-row-ic">${svgIcon('sun', 'ic sm')}</span>
               <div class="s-row-info"><div class="s-row-title">外观模式</div></div>
               <div class="s-seg" id="s-theme-seg">
                 <button type="button" data-val="light">浅色</button>
@@ -386,6 +426,7 @@ export function createSettingsView(container, {
               </div>
             </div>
             <div class="s-row">
+              <span class="s-row-ic">${svgIcon('sliders', 'ic sm')}</span>
               <div class="s-row-info"><div class="s-row-title">显示比例</div></div>
               <div class="s-seg" id="s-scale-seg">
                 <button type="button" data-val="90">紧凑</button>
@@ -395,6 +436,7 @@ export function createSettingsView(container, {
               </div>
             </div>
             <div class="s-row">
+              <span class="s-row-ic">${svgIcon('refresh', 'ic sm')}</span>
               <div class="s-row-info"><div class="s-row-title">屏幕方向</div></div>
               <div class="s-seg" id="s-orient-seg">
                 <button type="button" class="active" data-val="auto">自动</button>
@@ -403,62 +445,58 @@ export function createSettingsView(container, {
               </div>
             </div>
             <div class="s-row">
-              <span class="s-row-ic">${svgIcon('maximize', 'ic sm')}</span><div class="s-row-info"><div class="s-row-title">沉浸全屏</div></div>
+              <span class="s-row-ic">${svgIcon('maximize', 'ic sm')}</span>
+              <div class="s-row-info"><div class="s-row-title">沉浸全屏</div></div>
               <button type="button" class="micro-switch" id="s-fullscreen-sw" role="switch" aria-checked="false"></button>
             </div>
           </div>
+        </div>
 
-          <details class="s-acc">
-            <summary class="s-acc-head">
-              <div class="s-row-info">
-                <div class="s-row-title">系统权限</div>
-                <div class="s-row-sub">文件、电池优化、通知与无障碍</div>
-              </div>
-              <span class="s-acc-chev">${svgIcon('chevronRight', 'ic sm')}</span>
-            </summary>
-            <div class="s-acc-body">
-              <button type="button" class="s-row s-row-tap" data-perm="permission-files">
-                <div class="s-row-info"><div class="s-row-title">所有文件访问权限</div></div>
-                <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
-              </button>
-              <button type="button" class="s-row s-row-tap" data-perm="permission-battery">
-                <div class="s-row-info"><div class="s-row-title">忽略电池优化</div></div>
-                <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
-              </button>
-              <button type="button" class="s-row s-row-tap" data-perm="permission-notifications">
-                <div class="s-row-info"><div class="s-row-title">通知权限</div></div>
-                <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
-              </button>
-              <button type="button" class="s-row s-row-tap" data-perm="accessibility-settings">
-                <div class="s-row-info"><div class="s-row-title">无障碍服务（远程操控）</div></div>
-                <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
-              </button>
-              <button type="button" class="s-row s-row-tap" data-perm="permission-app-settings">
-                <div class="s-row-info"><div class="s-row-title">系统应用详情</div></div>
-                <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
-              </button>
-            </div>
-          </details>
+        <!-- LEVEL 2: SUB-PAGE 7 — 系统权限与数据 -->
+        <div class="s-view" data-sview="system">
+          ${subHead('系统权限与数据')}
+          <div class="s-sec-title">Android 系统权限</div>
+          <div class="s-group">
+            <button type="button" class="s-row s-row-tap" data-perm="permission-files">
+              <span class="s-row-ic">${svgIcon('folder', 'ic sm')}</span>
+              <div class="s-row-info"><div class="s-row-title">所有文件访问权限</div></div>
+              <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
+            </button>
+            <button type="button" class="s-row s-row-tap" data-perm="permission-battery">
+              <span class="s-row-ic">${svgIcon('shield', 'ic sm')}</span>
+              <div class="s-row-info"><div class="s-row-title">忽略电池优化</div></div>
+              <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
+            </button>
+            <button type="button" class="s-row s-row-tap" data-perm="permission-notifications">
+              <span class="s-row-ic">${svgIcon('alert', 'ic sm')}</span>
+              <div class="s-row-info"><div class="s-row-title">通知权限</div></div>
+              <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
+            </button>
+            <button type="button" class="s-row s-row-tap" data-perm="accessibility-settings">
+              <span class="s-row-ic">${svgIcon('sliders', 'ic sm')}</span>
+              <div class="s-row-info"><div class="s-row-title">无障碍服务（远程操控）</div></div>
+              <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
+            </button>
+            <button type="button" class="s-row s-row-tap" data-perm="permission-app-settings">
+              <span class="s-row-ic">${svgIcon('settings', 'ic sm')}</span>
+              <div class="s-row-info"><div class="s-row-title">系统应用详情</div></div>
+              <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
+            </button>
+          </div>
 
-          <details class="s-acc">
-            <summary class="s-acc-head">
-              <div class="s-row-info">
-                <div class="s-row-title">会话与数据</div>
-                <div class="s-row-sub">导出对话记录或重置绑定缓存</div>
-              </div>
-              <span class="s-acc-chev">${svgIcon('chevronRight', 'ic sm')}</span>
-            </summary>
-            <div class="s-acc-body">
-              <button type="button" class="s-row s-row-tap" id="s-export-chat">
-                <div class="s-row-info"><div class="s-row-title">导出当前会话</div></div>
-                <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
-              </button>
-              <button type="button" class="s-row s-row-tap danger" id="s-reset-conv">
-                <div class="s-row-info"><div class="s-row-title">重置网页会话关联</div></div>
-                <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
-              </button>
-            </div>
-          </details>
+          <div class="s-sec-title">会话与数据</div>
+          <div class="s-group">
+            <button type="button" class="s-row s-row-tap" id="s-export-chat">
+              <span class="s-row-ic">${svgIcon('download', 'ic sm')}</span>
+              <div class="s-row-info"><div class="s-row-title">导出当前会话</div></div>
+              <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
+            </button>
+            <button type="button" class="s-row s-row-tap danger" id="s-reset-conv">
+              <span class="s-row-ic">${svgIcon('trash', 'ic sm')}</span>
+              <div class="s-row-info"><div class="s-row-title">重置网页会话关联</div></div>
+              <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -467,23 +505,30 @@ export function createSettingsView(container, {
   const q = sel => container.querySelector(sel);
   const qa = sel => container.querySelectorAll(sel);
 
-  function setTab(tab) {
-    activeTab = tab;
-    qa('.s-tab').forEach(b => b.classList.toggle('active', b.dataset.stab === tab));
-    qa('.s-pane').forEach(p => p.classList.toggle('active', p.dataset.spane === tab));
-    if (tab === 'connect') void refreshAccounts();
-    if (tab === 'extensions') void refreshExtensions();
-    if (tab === 'workspace') { void refreshEnv(); }
-    if (tab === 'prefs') syncThemeSeg();
+  function openView(viewId) {
+    const target = VIEW_ALIASES[viewId] || viewId || 'home';
+    activeView = target;
+    qa('.s-view').forEach(v => v.classList.toggle('active', v.dataset.sview === target));
+    const body = q('.s-body');
+    if (body) body.scrollTop = 0;
+    if (target === 'models') void refreshAccounts();
+    if (target === 'extensions') void refreshExtensions();
+    if (target === 'workspace') {
+      void refreshEnv();
+      void refreshProcesses();
+      void refreshChanges();
+    }
+    if (target === 'display') syncThemeSeg();
   }
 
-  qa('.s-tab').forEach(btn => btn.addEventListener('click', () => setTab(btn.dataset.stab)));
-  q('#s-acc-proc')?.addEventListener('toggle', e => { if (e.currentTarget.open) void refreshProcesses(); });
-  q('#s-acc-chg')?.addEventListener('toggle', e => { if (e.currentTarget.open) void refreshChanges(); });
+  qa('[data-snav]').forEach(btn => btn.addEventListener('click', () => openView(btn.dataset.snav)));
+  qa('[data-sback]').forEach(btn => btn.addEventListener('click', () => openView('home')));
 
   function syncThemeSeg() {
     const t = getTheme();
     qa('#s-theme-seg button').forEach(b => b.classList.toggle('active', b.dataset.val === t));
+    const tv = q('#s-home-theme-val');
+    if (tv) tv.textContent = t === 'dark' ? '深色' : '浅色';
   }
 
   function renderBridge() {
@@ -511,6 +556,9 @@ export function createSettingsView(container, {
       gwSw.classList.toggle('on', running);
       gwSw.setAttribute('aria-checked', String(running));
     }
+    const gwHomeVal = q('#s-home-gw-val');
+    if (gwHomeVal) gwHomeVal.textContent = running ? '运行中' : '未启动';
+
     const reqEl = q('#s-gw-req');
     const contEl = q('#s-gw-cont');
     const ttftEl = q('#s-gw-ttft');
@@ -520,6 +568,7 @@ export function createSettingsView(container, {
     if (reqEl) reqEl.textContent = String(totalReq);
     if (contEl) contEl.textContent = String(reused);
     if (ttftEl) ttftEl.textContent = avgMs > 0 ? `${Math.round(avgMs)}ms` : '--';
+
     if (b.orientation && ['auto', 'portrait', 'landscape'].includes(b.orientation)) {
       orientation = b.orientation;
       qa('#s-orient-seg button').forEach(x => x.classList.toggle('active', x.dataset.val === orientation));
@@ -527,6 +576,8 @@ export function createSettingsView(container, {
     if (typeof b.webSearchDefault === 'boolean') {
       searchPolicy = b.webSearchDefault ? 'on' : 'off';
       qa('#s-search-policy button').forEach(x => x.classList.toggle('active', x.dataset.val === searchPolicy));
+      const cv = q('#s-home-chat-val');
+      if (cv) cv.textContent = b.webSearchDefault ? '联网开' : '联网关';
     }
     if (typeof b.agentStrict === 'boolean') {
       agentPolicy = b.agentStrict ? 'strict' : 'compat';
@@ -543,9 +594,16 @@ export function createSettingsView(container, {
     const snap = providers.snapshot();
     const cur = providers.current();
     const curEl = q('#s-current-model');
-    if (curEl) {
-      curEl.textContent = cur ? `${cur.name} · ${cur.model}` : 'DeepSeek 网页通道（默认）';
-    }
+    const label = cur ? `${cur.name} · ${cur.model}` : 'DeepSeek 网页通道（默认）';
+    if (curEl) curEl.textContent = label;
+
+    const homeSub = q('#s-home-model-sub');
+    const homeBadge = q('#s-home-model-badge');
+    const homeProvVal = q('#s-home-providers-val');
+    if (homeSub) homeSub.textContent = cur ? `${cur.name} · ${cur.model}` : 'DeepSeek 网页通道';
+    if (homeBadge) homeBadge.textContent = cur ? 'API' : '网页';
+    if (homeProvVal) homeProvVal.textContent = snap.profiles?.length ? `${snap.profiles.length} 个接口` : '默认';
+
     const group = q('#s-providers-group');
     const list = q('#s-providers-list');
     if (!group || !list) return;
@@ -628,10 +686,13 @@ export function createSettingsView(container, {
     const plugBox = q('#s-plugin-list');
     const mcpCnt = q('#s-mcp-count');
     const plgCnt = q('#s-plugin-count');
+    const homeExtVal = q('#s-home-ext-val');
     try {
       const snap = await extensions.load();
-      if (mcpCnt) mcpCnt.textContent = snap.servers?.length ? `已添加 ${snap.servers.length} 项服务` : '添加或管理 MCP 服务';
-      if (plgCnt) plgCnt.textContent = snap.plugins?.length ? `已安装 ${snap.plugins.length} 个插件` : '导入 ZIP、GitHub 或自建技能';
+      const totalExt = (snap.servers?.length || 0) + (snap.plugins?.length || 0);
+      if (homeExtVal) homeExtVal.textContent = totalExt > 0 ? `${totalExt} 项` : '';
+      if (mcpCnt) mcpCnt.textContent = snap.servers?.length ? `已添加 ${snap.servers.length} 项` : '添加或管理';
+      if (plgCnt) plgCnt.textContent = snap.plugins?.length ? `已安装 ${snap.plugins.length} 个` : '导入或自建';
       if (mcpBox) {
         mcpBox.innerHTML = snap.servers?.length ? snap.servers.map(s => `
           <div class="s-row">
@@ -683,10 +744,12 @@ export function createSettingsView(container, {
 
   async function refreshEnv() {
     const el = q('#s-env-status');
+    const hv = q('#s-home-env-val');
     try {
       const st = await native('runtime.status');
       envStatusText = st.detail || (st.installed ? '本机直连环境已就绪' : '本机直连模式可用');
       if (el) el.textContent = envStatusText;
+      if (hv) hv.textContent = st.installed ? '已就绪' : '';
     } catch {
       if (el) el.textContent = '本机直连模式可用';
     }
@@ -820,6 +883,8 @@ export function createSettingsView(container, {
     searchPolicy = b.dataset.val;
     qa('#s-search-policy button').forEach(x => x.classList.toggle('active', x === b));
     uiAction('search-policy', { enabled: searchPolicy === 'on' });
+    const cv = q('#s-home-chat-val');
+    if (cv) cv.textContent = searchPolicy === 'on' ? '联网开' : '联网关';
     showToast(`搜索策略已设为：${b.textContent}`);
   }));
   qa('#s-agent-policy button').forEach(b => b.addEventListener('click', () => {
@@ -929,12 +994,17 @@ export function createSettingsView(container, {
       renderBridge();
       renderProviders();
       syncThemeSeg();
-      if (activeTab === 'connect') void refreshAccounts();
-      if (activeTab === 'extensions') void refreshExtensions();
-      if (activeTab === 'workspace') void refreshEnv();
+      if (activeView === 'models') void refreshAccounts();
+      if (activeView === 'extensions') void refreshExtensions();
+      if (activeView === 'workspace') {
+        void refreshEnv();
+        void refreshProcesses();
+        void refreshChanges();
+      }
     },
     renderBridge,
     renderProviders,
-    setTab
+    setTab: openView,
+    openView
   };
 }

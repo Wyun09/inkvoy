@@ -39,6 +39,11 @@ const PATHS = {
   paperclip: '<path d="m18.5 10.5-7.4 7.4a4.2 4.2 0 0 1-6-6l8.2-8.2a2.8 2.8 0 0 1 4 4L9.5 15.5a1.4 1.4 0 0 1-2-2l6.8-6.8"/>',
   download: '<path d="M12 4v11m0 0-4-4m4 4 4-4M4.5 19h15"/>',
   alert: '<circle cx="12" cy="12" r="8.5"/><path d="M12 8v4.8"/><circle cx="12" cy="16.2" r=".8" fill="currentColor" stroke="none"/>',
+  user: '<circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5c1.2-3.4 3.8-5 7-5s5.8 1.6 7 5"/>',
+  maximize: '<path d="M8 4H5a1 1 0 0 0-1 1v3M16 4h3a1 1 0 0 1 1 1v3M8 20H5a1 1 0 0 1-1-1v-3M16 20h3a1 1 0 0 0 1-1v-3"/>',
+  shield: '<path d="M12 3.5 5 6.5v5.3c0 4.2 3 7.4 7 8.7 4-1.3 7-4.5 7-8.7V6.5z"/><path d="M12 9v4.5"/><circle cx="12" cy="16" r=".6" fill="currentColor" stroke="none"/>',
+  puzzle: '<path d="M14.5 4.5a2 2 0 1 0-4 0H7a1.5 1.5 0 0 0-1.5 1.5v3.5a2 2 0 1 1 0 4V17A1.5 1.5 0 0 0 7 18.5h3.5a2 2 0 1 0 4 0H18a1.5 1.5 0 0 0 1.5-1.5v-3.5a2 2 0 1 1 0-4V6A1.5 1.5 0 0 0 18 4.5z"/>',
+  cpu: '<rect x="6.5" y="6.5" width="11" height="11" rx="2"/><path d="M9.5 3.5v3M14.5 3.5v3M9.5 17.5v3M14.5 17.5v3M3.5 9.5h3M3.5 14.5h3M17.5 9.5h3M17.5 14.5h3"/>',
 };
 
 export function svgIcon(name, className = 'ic') {
