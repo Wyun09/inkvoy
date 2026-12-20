@@ -3145,3 +3145,74 @@ html, body {
   margin: 18px 0 !important;
   opacity: 0.7;
 }
+
+/* === V1.0.7 CHRONOLOGICAL STEPS & PURE-TEXT COLLAPSED TOOL COUNTS === */
+.turn-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+.turn-step {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.turn-step.has-divider {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.turn-step .assistant-prose > :last-child {
+  margin-bottom: 4px !important;
+}
+.step-tools-quiet {
+  margin-top: 2px;
+  margin-bottom: 2px;
+}
+.step-tools-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 0;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--ink-muted);
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  text-align: left;
+  transition: color 140ms ease;
+}
+.step-tools-head:active {
+  color: var(--ink);
+}
+.step-tools-live {
+  font-weight: 500;
+}
+.step-tools-sep {
+  opacity: 0.5;
+}
+.step-tools-text {
+  color: var(--ink-muted);
+}
+.step-tools-quiet.is-err .step-tools-text {
+  color: var(--err);
+}
+.step-tools-quiet > .step-tools-head .think-chev {
+  width: 12px;
+  height: 12px;
+  opacity: 0.55;
+  margin-left: 1px;
+  transition: transform 200ms var(--ease-crisp);
+}
+.step-tools-quiet.is-open > .step-tools-head .think-chev {
+  transform: rotate(90deg);
+}
+.step-tools-quiet.is-open > .think-collapse {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}

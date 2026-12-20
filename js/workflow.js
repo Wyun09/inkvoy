@@ -1,6 +1,7 @@
 const tool=(name,description,properties,required)=>({type:'function',function:{name,description,parameters:{type:'object',properties,required,additionalProperties:false}}});
 export const WORKFLOW_TOOLS=[
  tool('update_plan','Maintain a real task plan visible to the user. Keep at most one step in progress. Mark completed only with actual evidence. Planning mode prepares a proposal; only the user can approve execution.',{explanation:{type:'string',maxLength:1000},steps:{type:'array',minItems:1,maxItems:12,items:{type:'object',properties:{id:{type:'string',pattern:'^[a-zA-Z0-9_-]{1,40}$'},title:{type:'string',minLength:1,maxLength:200},status:{type:'string',enum:['pending','in_progress','completed','blocked']},evidence:{type:'string',maxLength:1000}},required:['title','status'],additionalProperties:false}}},['steps']),
+ tool('report_status','Report a concise 4-14 char status summary in the user language describing what you are currently doing (e.g. 检索逆向工具资料, 排查构建脚本报错). Call proactively when entering a new work phase.',{title:{type:'string',minLength:2,maxLength:48}},['title']),
  tool('report_goal','Report evidence against the human-defined acceptance criteria. This never edits the objective or grants human acceptance. List criterion indices starting at 1. Unverified and blocked items remain explicit.',{criteria:{type:'array',maxItems:12,items:{type:'object',properties:{index:{type:'integer',minimum:1,maximum:12},status:{type:'string',enum:['pending','met','blocked']},evidence:{type:'string',maxLength:1000}},required:['index','status','evidence'],additionalProperties:false}}},['criteria'])
 ];
 const taskSchema={type:'object',properties:{task:{type:'string',minLength:1,maxLength:6000},role:{type:'string',maxLength:120},connection:{type:'string',maxLength:160}},required:['task'],additionalProperties:false};
@@ -8,7 +9,7 @@ export const COORDINATION_TOOLS=[
  tool('delegate','Run one real read-only subagent, then return its report. Delegates may read/search project files and use web_search; they cannot edit files, execute commands, ask questions or delegate again. The leader remains responsible for changes and verification. Connection must be an allowed configured member ID.',taskSchema.properties,['task']),
  tool('team_dispatch','Dispatch independent read-only tasks concurrently to team members or configured endpoint workers. Returns actual per-worker reports/errors, not simulated progress. Use disjoint questions and integrate evidence before the leader edits. Shared file writes and terminal commands remain owned by the leader.',{tasks:{type:'array',minItems:1,maxItems:6,items:taskSchema}},['tasks'])
 ];
-export const READ_ONLY_TOOLS=new Set(['read_file','list_files','search_files','view_image','web_search','ask_user','update_plan','report_goal','delegate','team_dispatch']);
+export const READ_ONLY_TOOLS=new Set(['read_file','list_files','search_files','view_image','web_search','ask_user','update_plan','report_status','report_goal','delegate','team_dispatch']);
 export const DELEGATE_TOOLS=new Set(['read_file','list_files','search_files','web_search']);
 export function normalizeWork(value={}){
  const goal=value?.goal||{},team=value?.team||{},plan=value?.plan||{};

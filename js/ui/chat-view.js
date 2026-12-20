@@ -28,15 +28,28 @@ function formatDuration(ms) {
   return `${(ms / 1000).toFixed(1)}s`;
 }
 
-function cleanStepTitle(raw, maxLen = 24) {
-  const s = String(raw || '')
-    .replace(/^[-*#>\d.\s]+/, '')
-    .replace(/[*`"'「『【《]/g, '')
-    .replace(/[：:。.!！?？]+$/, '')
-    .replace(/^(?:好的|首先|接下来|然后|现在|让我|我先|我来|用户想|用户希望|需要)[，,：:\s]*/, '')
-    .trim();
-  if (!s) return '';
-  return s.length > maxLen ? s.slice(0, maxLen) + '…' : s;
+// Concise pure-text Chinese action category names for grouped tool summaries
+const TOOL_CATEGORY_LABELS = {
+  write_file: '写入',
+  edit_file: '修改',
+  read_file: '读取',
+  list_files: '查看目录',
+  search_files: '检索文件',
+  terminal: '运行命令',
+  process: '后台任务',
+  web_search: '搜索',
+  browser: '浏览网页',
+  view_image: '查看图片',
+  app_control: '操控应用',
+  ask_user: '问答交互',
+  update_plan: '更新计划',
+  report_goal: '核验目标',
+  delegate: '子代理',
+  team_dispatch: '并行协作',
+};
+
+function toolCategoryLabel(name) {
+  return TOOL_CATEGORY_LABELS[name] || TOOL_LABELS[name] || name || '操作';
 }
 
 // Stabilize incomplete markdown tokens while streaming so raw ** / ` / [text](url never flash & jump
@@ -44,109 +57,27 @@ function stabilizeStreamingMarkdown(raw) {
   let text = String(raw || '').replace(/\r\n/g, '\n');
   if (!text) return '';
 
-  // Close unclosed fenced code block
   const fenceCount = (text.match(/^```/gm) || []).length;
   if (fenceCount % 2 === 1) {
     return text + '\n```';
   }
 
-  // Stabilize only the active trailing line outside code blocks
   const lastNl = text.lastIndexOf('\n');
   const head = lastNl >= 0 ? text.slice(0, lastNl + 1) : '';
   let tail = lastNl >= 0 ? text.slice(lastNl + 1) : text;
 
-  // Hide partial incomplete markdown link tail: [label](http... -> label
   tail = tail.replace(/\[([^\]]+)\]\([^)\s]*$/, '$1');
-  // Auto-close dangling inline code backtick
   if (((tail.match(/`/g) || []).length) % 2 === 1) tail += '`';
-  // Auto-close dangling bold ** or strikethrough ~~
   if (((tail.match(/\*\*/g) || []).length) % 2 === 1) {
     tail = tail.endsWith('**') ? tail.slice(0, -2) : tail + '**';
   }
   if (((tail.match(/~~/g) || []).length) % 2 === 1) {
     tail = tail.endsWith('~~') ? tail.slice(0, -2) : tail + '~~';
   }
-  // Strip bare trailing single '*' or '#' so heading/italic symbols don't flicker
   if (/^\s*#{1,4}$/.test(tail)) tail = '';
   else if (/(?:^|[^*])\*$/.test(tail)) tail = tail.slice(0, -1);
 
   return head + tail;
-}
-
-function buildWorkflowSteps(turn) {
-  const steps = [];
-  const rawReasoning = String(turn.reasoning || '').trim();
-  const hasFinal = Boolean(contentToText(turn.final?.message?.content).trim());
-  const tools = turn.tools || [];
-  const hasRunningTool = tools.some((t) => t.status === 'running' || t.status === 'queued');
-  const isThinkingNow = Boolean(turn.live && !hasFinal && !hasRunningTool);
-
-  if (rawReasoning) {
-    const headingRe = /(?:^|\n)\s*\*\*([^*\n]{2,36})\*\*[ \t]*(?:\n|$)/g;
-    const matches = [...rawReasoning.matchAll(headingRe)];
-    if (matches.length) {
-      for (let i = 0; i < matches.length; i++) {
-        const m = matches[i];
-        const title = cleanStepTitle(m[1], 24) || `步骤 ${i + 1}`;
-        const bodyStart = m.index + m[0].length;
-        const bodyEnd = i + 1 < matches.length ? matches[i + 1].index : rawReasoning.length;
-        const detail = rawReasoning.slice(bodyStart, bodyEnd).trim();
-        const isLast = i === matches.length - 1;
-        steps.push({
-          id: `think-${i}`,
-          kind: 'think',
-          title,
-          detail,
-          status: isLast && isThinkingNow ? 'running' : 'completed',
-        });
-      }
-    } else {
-      const paras = rawReasoning.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
-      const chunks = paras.length <= 5 ? paras : [...paras.slice(0, 4), paras.slice(4).join('\n\n')];
-      chunks.forEach((chunk, i) => {
-        const firstSentence = chunk.split(/[。！？!?\n]/)[0] || chunk;
-        const title = cleanStepTitle(firstSentence, 22) || (i === 0 ? '梳理思路' : `推导阶段 ${i + 1}`);
-        const isLast = i === chunks.length - 1;
-        steps.push({
-          id: `think-${i}`,
-          kind: 'think',
-          title,
-          detail: chunk,
-          status: isLast && isThinkingNow ? 'running' : 'completed',
-        });
-      });
-    }
-  }
-
-  tools.forEach((tool, idx) => {
-    const name = tool.call?.function?.name || 'tool';
-    const args = tool.args || {};
-    const label = TOOL_LABELS[name] || name;
-    const argRaw = String(args.query || args.path || args.url || args.command || args.action || '').trim();
-    const shortArg = argRaw ? (argRaw.includes('/') && !argRaw.startsWith('http') ? argRaw.split('/').pop() : argRaw).slice(0, 26) : '';
-    const st = tool.status || 'completed';
-    const normStatus = st === 'returned' ? 'completed' : st;
-    const stdout = tool.progress?.stdout || tool.result?.stdout || '';
-    const stderr = tool.progress?.stderr || tool.result?.stderr || '';
-    const errText = tool.result?.error || '';
-    const detailParts = [];
-    if (name === 'terminal' && args.command) detailParts.push(`$ ${String(args.command).slice(0, 1600)}`);
-    if (stdout) detailParts.push(String(stdout).slice(-3200));
-    if (stderr) detailParts.push(String(stderr).slice(-1600));
-    if (errText) detailParts.push(`错误：${errText}`);
-    steps.push({
-      id: `tool-${idx}`,
-      kind: 'tool',
-      toolName: name,
-      title: shortArg ? `${label} · ${shortArg}` : label,
-      detail: detailParts.join('\n\n'),
-      isErr: Boolean(errText || stderr),
-      dur: formatDuration(tool.progress?.durationMs || tool.result?.durationMs),
-      status: normStatus,
-    });
-  });
-
-  return steps;
 }
 
 export function extractLinks(text) {
@@ -318,8 +249,9 @@ export function renderMarkdown(markdown, streaming = false) {
   return out.join('\n').replace(/\u0001BLOCK_(\d+)\u0001/g, (_, idx) => blocks[Number(idx)] || '');
 }
 
-// True Gemini-style multi-line tidal fade-in (~72 visible chars across 2-3 lines & adjacent blocks)
+// Multi-line tidal fade-in (~72 visible chars across 2-3 lines)
 function applyTrailingGradient(container, tailLen = 72) {
+  if (tailLen <= 0) return;
   const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, {
     acceptNode(node) {
       if (!node.nodeValue || !node.nodeValue.length) return NodeFilter.FILTER_REJECT;
@@ -350,9 +282,8 @@ function applyTrailingGradient(container, tailLen = 72) {
       const piece = tailStr.slice(pos, pos + bandSize);
       const distFromEnd = globalOffsetFromEnd + (tailStr.length - pos);
       const t = Math.min(1, distFromEnd / tailLen);
-      // Smooth cubic tidal curve: leading edge rises seamlessly from 0.0 -> 1.0 across ~3 lines
       const eased = t * t * (3 - 2 * t);
-      const opacity = (0.02 + 0.98 * Math.pow(eased, 1.15)).toFixed(3);
+      const opacity = (0.04 + 0.96 * Math.pow(eased, 1.1)).toFixed(3);
       const span = document.createElement('span');
       span.className = 'stream-tail-char';
       span.style.opacity = opacity;
@@ -366,14 +297,12 @@ function applyTrailingGradient(container, tailLen = 72) {
   }
 }
 
-// Zero-layout-shift block-level prose sync:
-// Never touches completed blocks (0..N-2); ONLY updates the active trailing block (N-1)!
-function syncProseBlocks(proseEl, nextHtml, applyWave) {
+// Zero-layout-shift block-level prose sync
+function syncProseBlocks(proseEl, nextHtml, tailLen = 0) {
   const tmp = document.createElement('div');
   tmp.innerHTML = nextHtml;
-  if (applyWave && tmp.children.length) {
-    // Apply 72-char (~3 lines) tidal fade across the trailing blocks of tmp so multi-line & cross-block flow is seamless
-    applyTrailingGradient(tmp, 72);
+  if (tailLen > 0 && tmp.children.length) {
+    applyTrailingGradient(tmp, tailLen);
   }
   const nextKids = Array.from(tmp.children);
   while (proseEl.children.length > nextKids.length) {
@@ -395,25 +324,6 @@ function syncProseBlocks(proseEl, nextHtml, applyWave) {
   }
 }
 
-function extractDynamicThinkingTitle(rawReasoning, isLive) {
-  const text = String(rawReasoning || '').trim();
-  if (!text) return isLive ? '正在梳理思路' : '已完成思考';
-  // Prefer the latest **Stage Title** generated by the AI
-  const headingRe = /(?:^|\n)\s*\*\*([^*\n]{2,36})\*\*[ \t]*(?:\n|$)/g;
-  const matches = [...text.matchAll(headingRe)];
-  if (matches.length) {
-    const latest = cleanStepTitle(matches[matches.length - 1][1], 24);
-    if (latest) return latest;
-  }
-  // Otherwise extract a crisp clause from the latest non-empty paragraph
-  const paras = text.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
-  const pick = isLive ? paras[paras.length - 1] : paras[0];
-  const firstClause = (pick || '').split(/[。！？!?\n；;]/)[0] || '';
-  const cleaned = cleanStepTitle(firstClause, 22);
-  if (cleaned && cleaned.length >= 3) return cleaned;
-  return isLive ? '正在分析与规划' : '已完成思路梳理';
-}
-
 function brandActivityMarkSvg(isLive) {
   return (
     `<svg class="brand-act-mark${isLive ? ' is-live' : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">` +
@@ -423,27 +333,18 @@ function brandActivityMarkSvg(isLive) {
   );
 }
 
-function renderThinkingDisclosure(turn, turnKey, manualOpenState, elapsedLabel) {
-  const rawReasoning = String(turn.reasoning || '').trim();
-  const hasTools = Boolean((turn.tools || []).length);
-  if (!rawReasoning && !turn.live) return '';
-  if (!rawReasoning && hasTools) return '';
-
-  const hasFinal = Boolean(contentToText(turn.final?.message?.content).trim());
-  const isRunningTool = (turn.tools || []).some((t) => t.status === 'running' || t.status === 'queued');
-  const isThinkingNow = Boolean(turn.live && !hasFinal && !isRunningTool);
-
-  const thinkKey = `${turnKey}:think`;
-  const isOpen = rawReasoning && (manualOpenState.has(thinkKey) ? manualOpenState.get(thinkKey) : isThinkingNow);
-  const dynamicTitle = extractDynamicThinkingTitle(rawReasoning, isThinkingNow);
-  const meta = elapsedLabel || '';
+// Thinking disclosure driven ONLY by real AI-generated step summary (never raw reasoning regex slicing!)
+function renderStepThinking(rawReasoning, aiTitle, isThinkingNow, thinkKey, manualOpenState, elapsedLabel) {
+  if (!rawReasoning && !isThinkingNow) return '';
+  const titleText = aiTitle || (isThinkingNow ? '正在思考' : '思考过程');
+  const isOpen = Boolean(rawReasoning) && (manualOpenState.has(thinkKey) ? manualOpenState.get(thinkKey) : false);
 
   return (
     `<div class="think-disc ${isOpen ? 'is-open' : ''} ${isThinkingNow ? 'is-live' : ''}" data-think-key="${escapeHtml(thinkKey)}">` +
     `<button type="button" class="think-disc-head" ${rawReasoning ? `data-toggle-key="${escapeHtml(thinkKey)}"` : 'disabled'} aria-expanded="${isOpen}">` +
     `${brandActivityMarkSvg(isThinkingNow)}` +
-    `<span class="think-disc-title${isThinkingNow ? ' is-shimmer' : ''}">${escapeHtml(dynamicTitle)}</span>` +
-    (meta ? `<span class="think-disc-meta">${escapeHtml(meta)}</span>` : '') +
+    `<span class="think-disc-title${isThinkingNow ? ' is-shimmer' : ''}">${escapeHtml(titleText)}</span>` +
+    (elapsedLabel ? `<span class="think-disc-meta">${escapeHtml(elapsedLabel)}</span>` : '') +
     (rawReasoning ? svgIcon('chevronRight', 'ic xs think-chev') : '') +
     `</button>` +
     (rawReasoning
@@ -463,22 +364,32 @@ function cleanToolArg(args) {
   return compact.slice(0, 32);
 }
 
-function renderToolActivity(turn, turnKey, manualOpenState) {
-  const tools = turn.tools || [];
-  if (!tools.length) return '';
+// Pure-text default-collapsed tool summary grouped by action type (e.g. "写入 2 次 · 修改 1 次 · 运行命令 1 次")
+function buildToolCountSummary(tools) {
+  const counts = new Map();
+  for (const t of tools) {
+    const name = t.call?.function?.name || 'tool';
+    const cat = toolCategoryLabel(name);
+    counts.set(cat, (counts.get(cat) || 0) + 1);
+  }
+  return [...counts.entries()].map(([cat, n]) => `${cat} ${n} 次`).join(' · ');
+}
 
-  const hasFinal = Boolean(contentToText(turn.final?.message?.content).trim());
+function renderStepToolsSummary(tools, groupKey, manualOpenState) {
+  if (!tools.length) return '';
   const runningTool = tools.find((t) => t.status === 'running' || t.status === 'queued');
   const isLive = Boolean(runningTool);
-  const groupKey = `${turnKey}:tgroup`;
-  // When > 2 tools and turn is finished, tuck into one clean collapsible line so prose breathes!
-  const useGroup = tools.length > 2 && !isLive && hasFinal;
-  const groupOpen = manualOpenState.has(groupKey) ? manualOpenState.get(groupKey) : false;
+  const hasFailed = tools.some((t) => t.status === 'failed');
+  // Collapsed by default (both live & completed) unless user explicitly expands
+  const isOpen = manualOpenState.has(groupKey) ? manualOpenState.get(groupKey) : false;
+
+  const countSummary = buildToolCountSummary(tools);
+  const runningLabel = runningTool ? `正在${toolCategoryLabel(runningTool.call?.function?.name)}` : '';
 
   const rowsHtml = tools.map((tool, idx) => {
     const name = tool.call?.function?.name || 'tool';
     const args = tool.args || {};
-    const label = TOOL_LABELS[name] || name;
+    const label = toolCategoryLabel(name);
     const shortArg = cleanToolArg(args);
     const st = tool.status || 'completed';
     const normStatus = st === 'returned' ? 'completed' : st;
@@ -496,8 +407,8 @@ function renderToolActivity(turn, turnKey, manualOpenState) {
     if (errText) detailParts.push(`错误：${errText}`);
     const detail = detailParts.join('\n\n');
     const hasDetail = Boolean(detail);
-    const toolKey = `${turnKey}:tool:${idx}`;
-    const isOpen = hasDetail && (manualOpenState.has(toolKey) ? manualOpenState.get(toolKey) : false);
+    const toolKey = `${groupKey}:item:${idx}`;
+    const itemOpen = hasDetail && (manualOpenState.has(toolKey) ? manualOpenState.get(toolKey) : false);
 
     const statusMark = isRunning
       ? brandActivityMarkSvg(true)
@@ -506,8 +417,8 @@ function renderToolActivity(turn, turnKey, manualOpenState) {
         : `<span class="ta-check">${svgIcon('check', 'ic xs')}</span>`;
 
     return (
-      `<div class="ta-item ${isOpen ? 'is-open' : ''} ${isRunning ? 'is-live' : ''}" data-tool-key="${escapeHtml(toolKey)}">` +
-      `<button type="button" class="ta-head" ${hasDetail ? `data-toggle-key="${escapeHtml(toolKey)}"` : 'disabled'} aria-expanded="${isOpen}">` +
+      `<div class="ta-item ${itemOpen ? 'is-open' : ''} ${isRunning ? 'is-live' : ''}" data-tool-key="${escapeHtml(toolKey)}">` +
+      `<button type="button" class="ta-head" ${hasDetail ? `data-toggle-key="${escapeHtml(toolKey)}"` : 'disabled'} aria-expanded="${itemOpen}">` +
       `<span class="ta-ic">${svgIcon(toolIconName(name), 'ic xs')}</span>` +
       `<span class="ta-label${isRunning ? ' is-shimmer' : ''}">${escapeHtml(label)}</span>` +
       (shortArg ? `<span class="ta-arg">${escapeHtml(shortArg)}</span>` : '') +
@@ -523,20 +434,18 @@ function renderToolActivity(turn, turnKey, manualOpenState) {
     );
   }).join('');
 
-  if (useGroup) {
-    return (
-      `<div class="tool-group-quiet ${groupOpen ? 'is-open' : ''}" data-group-key="${escapeHtml(groupKey)}">` +
-      `<button type="button" class="tg-head" data-toggle-key="${escapeHtml(groupKey)}" aria-expanded="${groupOpen}">` +
-      `<span class="ta-check">${svgIcon('check', 'ic xs')}</span>` +
-      `<span>已完成 ${tools.length} 项操作</span>` +
-      `${svgIcon('chevronRight', 'ic xs think-chev')}` +
-      `</button>` +
-      `<div class="think-collapse"><div class="think-body"><div class="tool-activity is-grouped">${rowsHtml}</div></div></div>` +
-      `</div>`
-    );
-  }
-
-  return `<div class="tool-activity">${rowsHtml}</div>`;
+  return (
+    `<div class="step-tools-quiet ${isOpen ? 'is-open' : ''} ${isLive ? 'is-live' : ''} ${hasFailed ? 'is-err' : ''}" data-group-key="${escapeHtml(groupKey)}">` +
+    `<button type="button" class="step-tools-head" data-toggle-key="${escapeHtml(groupKey)}" aria-expanded="${isOpen}">` +
+    (isLive ? brandActivityMarkSvg(true) : '') +
+    (isLive
+      ? `<span class="step-tools-live is-shimmer">${escapeHtml(runningLabel)}</span><span class="step-tools-sep">·</span><span class="step-tools-text">${escapeHtml(countSummary)}</span>`
+      : `<span class="step-tools-text">${escapeHtml(countSummary)}</span>`) +
+    `${svgIcon('chevronRight', 'ic xs think-chev')}` +
+    `</button>` +
+    `<div class="think-collapse"><div class="think-body"><div class="tool-activity is-grouped">${rowsHtml}</div></div></div>` +
+    `</div>`
+  );
 }
 
 function renderArtifactsPanel(turn) {
@@ -602,8 +511,8 @@ function groupQaPages(items) {
 
 export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy, onOpenFile, onOpenLink, onStarter }) {
   const manualOpen = new Map();
-  const streamCursor = new Map(); // turnKey -> { shown, target, live }
-  const thinkTimers = new Map();  // turnKey -> { startedAt, finishedMs }
+  const streamCursor = new Map(); // streamKey -> { shown, shownFloat, target, live, lastAdvanceAt, settleFrames }
+  const thinkTimers = new Map();  // thinkKey -> { startedAt, finishedMs }
   const perfMetrics = new Map();  // turnKey -> { startedAt, firstProseAt, finishedAt, chars }
   let streamTickRaf = null;
   let timerInterval = null;
@@ -700,10 +609,8 @@ export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy,
     const isProgrammatic = performance.now() < programmaticScrollUntil;
 
     if (!isProgrammatic && curTop < lastScrollTop - 6) {
-      // User manually scrolled upward: release auto-scroll lock immediately
       userDetached = true;
     } else if (gap <= 50) {
-      // User returned within bottom 50px threshold: re-engage lock cleanly
       userDetached = false;
     }
     lastScrollTop = curTop;
@@ -722,7 +629,7 @@ export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy,
     const togBtn = event.target.closest('[data-toggle-key]');
     if (togBtn) {
       const key = togBtn.dataset.toggleKey;
-      const box = togBtn.closest('.think-disc, .tool-group-quiet, .ta-item, .wf-card, .wf-step');
+      const box = togBtn.closest('.think-disc, .step-tools-quiet, .ta-item');
       if (box) {
         const next = !box.classList.contains('is-open');
         manualOpen.set(key, next);
@@ -760,15 +667,14 @@ export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy,
     }
   });
 
-  // Quiet 100ms ticker for live thinking elapsed clock (in-place textContent only, zero layout shift)
   function ensureTimerTicker() {
     if (timerInterval) return;
     timerInterval = setInterval(() => {
       let anyLive = false;
-      for (const [turnKey, rec] of thinkTimers.entries()) {
+      for (const [thinkKey, rec] of thinkTimers.entries()) {
         if (rec.finishedMs != null) continue;
         anyLive = true;
-        const metaEl = threadEl.querySelector(`.think-disc[data-think-key="${CSS.escape(turnKey + ':think')}"] .think-disc-meta`);
+        const metaEl = threadEl.querySelector(`.think-disc[data-think-key="${CSS.escape(thinkKey)}"] .think-disc-meta`);
         if (metaEl) {
           metaEl.textContent = `${((Date.now() - rec.startedAt) / 1000).toFixed(1)}s`;
         }
@@ -780,50 +686,67 @@ export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy,
     }, 100);
   }
 
-  // 60fps smooth character-buffered ink flow (updates ONLY the active trailing block!)
+  // Bulletproof 60fps tidal ink stream — NEVER freezes half-faded!
   function pumpStreamingWave() {
     streamTickRaf = null;
     let needMore = false;
+    const now = performance.now();
 
-    for (const [turnKey, state] of streamCursor.entries()) {
-      const proseEl = threadEl.querySelector(`.assistant-prose[data-turn-key="${CSS.escape(turnKey)}"]`);
+    for (const [streamKey, state] of streamCursor.entries()) {
+      const proseEl = threadEl.querySelector(`.assistant-prose[data-stream-key="${CSS.escape(streamKey)}"]`);
       if (!proseEl) {
-        streamCursor.delete(turnKey);
+        streamCursor.delete(streamKey);
         continue;
       }
       const targetLen = state.target.length;
-      if (state.shownFloat == null) state.shownFloat = state.shown;
+      if (state.shownFloat == null || state.shownFloat > targetLen) {
+        state.shownFloat = Math.min(state.shown || 0, targetLen);
+      }
+      if (state.shown > targetLen) state.shown = targetLen;
+
       if (state.shown < targetLen) {
+        state.settleFrames = null;
+        state.lastAdvanceAt = now;
         const backlog = targetLen - state.shownFloat;
-        // Fluid tidal velocity: ~2-7 chars per 16ms frame so 72-char wave glides across 3 lines like ink tide
         const velocity = state.live
-          ? Math.max(1.6, Math.min(7.5, backlog * 0.14))
-          : Math.max(5.0, Math.min(14, backlog * 0.24));
+          ? Math.max(2.0, Math.min(9.0, backlog * 0.16))
+          : Math.max(6.0, Math.min(18.0, backlog * 0.28));
         state.shownFloat = Math.min(targetLen, state.shownFloat + velocity);
         const nextInt = Math.floor(state.shownFloat);
         if (nextInt > state.shown || !state.live) {
           state.shown = nextInt;
           const stillRevealing = state.live || state.shown < targetLen;
           const html = renderMarkdown(state.target.slice(0, state.shown), stillRevealing);
-          syncProseBlocks(proseEl, html, stillRevealing);
+          syncProseBlocks(proseEl, html, stillRevealing ? 72 : 0);
           followBottomIfAttached();
         }
-        if (state.shown < targetLen || state.live) needMore = true;
+        needMore = true;
       } else if (!state.live) {
-        // Let the final 72-char tidal tail finish rising cleanly before stripping wave spans
-        if (state.settleFrames == null) state.settleFrames = 10;
+        // Segment committed/finished: smoothly settle trailing wave to 100% solid ink
+        if (state.settleFrames == null) state.settleFrames = 8;
         if (state.settleFrames > 0) {
           state.settleFrames--;
-          const tailWindow = Math.max(0, Math.round((state.settleFrames / 10) * 72));
-          const tmp = document.createElement('div');
-          tmp.innerHTML = renderMarkdown(state.target, false);
-          if (tailWindow > 0) applyTrailingGradient(tmp, tailWindow);
-          syncProseBlocks(proseEl, tmp.innerHTML, false);
+          const tailWindow = Math.max(0, Math.round((state.settleFrames / 8) * 72));
+          syncProseBlocks(proseEl, renderMarkdown(state.target, false), tailWindow);
           needMore = true;
         } else {
-          syncProseBlocks(proseEl, renderMarkdown(state.target, false), false);
+          syncProseBlocks(proseEl, renderMarkdown(state.target, false), 0);
           proseEl.classList.remove('is-streaming');
-          streamCursor.delete(turnKey);
+          streamCursor.delete(streamKey);
+        }
+      } else {
+        // Live segment caught up with buffer: if stalled > 260ms, smoothly settle opacity to 1.0 so it NEVER freezes half-faded!
+        const idleMs = now - (state.lastAdvanceAt || now);
+        if (idleMs < 260) {
+          needMore = true;
+        } else if (idleMs < 500) {
+          const frac = 1 - (idleMs - 260) / 240;
+          const tailWindow = Math.max(0, Math.round(frac * 72));
+          syncProseBlocks(proseEl, renderMarkdown(state.target, true), tailWindow);
+          needMore = true;
+        } else if (!state.settledIdle) {
+          state.settledIdle = true;
+          syncProseBlocks(proseEl, renderMarkdown(state.target, true), 0);
         }
       }
     }
@@ -833,81 +756,154 @@ export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy,
     }
   }
 
-  function renderAssistantHtml(item, idx, sessionId) {
+  function renderAssistantHtml(item, idx, sessionId, session) {
     const turnKey = `${sessionId || 's'}-t${idx}`;
-    const noteTexts = (item.notes || []).map((n) => contentToText(n.message?.content).trim()).filter(Boolean);
-    const finalText = contentToText(item.final?.message?.content).trim();
-    const combinedBody = finalText || noteTexts.join('\n\n');
-    const hasThinking = Boolean(String(item.reasoning || '').trim());
-    const hasTools = Boolean((item.tools || []).length);
-    const isRunningTool = (item.tools || []).some((t) => t.status === 'running' || t.status === 'queued');
-    const isThinkingNow = Boolean(item.live && hasThinking && !combinedBody && !isRunningTool);
-
-    // Track crisp elapsed thinking time
-    let elapsedLabel = '';
-    if (hasThinking || hasTools) {
-      let rec = thinkTimers.get(turnKey);
-      if (!rec && item.live) {
-        rec = { startedAt: Date.now(), finishedMs: null };
-        thinkTimers.set(turnKey, rec);
-        ensureTimerTicker();
-      }
-      if (rec) {
-        if (!isThinkingNow && !isRunningTool && rec.finishedMs == null) {
-          rec.finishedMs = Date.now() - rec.startedAt;
-        }
-        const ms = rec.finishedMs != null ? rec.finishedMs : (Date.now() - rec.startedAt);
-        elapsedLabel = `${(ms / 1000).toFixed(1)}s`;
-      }
+    const messages = item.messages || [];
+    const allTools = item.tools || [];
+    const toolById = new Map();
+    for (const t of allTools) {
+      if (t.call?.id) toolById.set(t.call.id, t);
     }
+    const stepTitles = session?.stepTitles || {};
+    const msgTotalCount = session?.messages?.length || 0;
 
-    // Explicit turn state machine: thinking | working | streaming | done | error
+    // Build chronological steps: each assistant message renders [Thinking] -> [Prose] -> [Pure-text Tools Summary]
+    const stepHtmlParts = [];
+    const allProseTexts = [];
+    let anyThinkingLive = false;
+    let anyToolLive = false;
+    let anyProseLive = false;
+
+    messages.forEach((msgItem, mIdx) => {
+      const msg = msgItem.message || {};
+      const isDraft = msgItem.key === 'draft';
+      const stepKey = `${turnKey}:step:${mIdx}`;
+      const streamKey = `${turnKey}:seg:${mIdx}`;
+      const titleLookupKey = isDraft ? `draft:${msgTotalCount}` : msgItem.key;
+
+      // Extract tools belonging ONLY to this step (exclude internal report_status)
+      const rawCalls = msg.tool_calls || [];
+      let explicitStatusTitle = '';
+      const stepTools = [];
+      for (const c of rawCalls) {
+        if (c?.function?.name === 'report_status') {
+          try {
+            const parsed = JSON.parse(c.function.arguments || '{}');
+            if (parsed?.title) explicitStatusTitle = String(parsed.title).trim();
+          } catch {}
+          continue;
+        }
+        const matched = c?.id ? toolById.get(c.id) : null;
+        if (matched) stepTools.push(matched);
+      }
+
+      const rawReasoning = String(msg.reasoning_content || '').trim();
+      const bodyText = contentToText(msg.content).trim();
+      if (bodyText) allProseTexts.push(bodyText);
+
+      const hasRunningStepTool = stepTools.some((t) => t.status === 'running' || t.status === 'queued');
+      if (hasRunningStepTool) anyToolLive = true;
+
+      const isThinkingNow = Boolean(item.live && isDraft && !bodyText && !hasRunningStepTool);
+      if (isThinkingNow) anyThinkingLive = true;
+
+      const aiTitle = explicitStatusTitle || stepTitles[titleLookupKey] || '';
+
+      // Track elapsed thinking time per step
+      const thinkKey = `${stepKey}:think`;
+      let elapsedLabel = '';
+      if (rawReasoning || isThinkingNow) {
+        let rec = thinkTimers.get(thinkKey);
+        if (!rec && isThinkingNow) {
+          rec = { startedAt: Date.now(), finishedMs: null };
+          thinkTimers.set(thinkKey, rec);
+          ensureTimerTicker();
+        }
+        if (rec) {
+          if (!isThinkingNow && rec.finishedMs == null) {
+            rec.finishedMs = Date.now() - rec.startedAt;
+          }
+          const ms = rec.finishedMs != null ? rec.finishedMs : (Date.now() - rec.startedAt);
+          elapsedLabel = `${(ms / 1000).toFixed(1)}s`;
+        }
+      }
+
+      const thinkingHtml = renderStepThinking(rawReasoning, aiTitle, isThinkingNow, thinkKey, manualOpen, elapsedLabel);
+
+      // Independent per-segment streaming state
+      let proseHtml = '';
+      if (bodyText) {
+        const segLive = Boolean(item.live && isDraft);
+        if (segLive) {
+          anyProseLive = true;
+          const prev = streamCursor.get(streamKey);
+          const shown = prev ? Math.min(prev.shown, bodyText.length) : 0;
+          const grew = !prev || bodyText.length > prev.target.length;
+          streamCursor.set(streamKey, {
+            shown,
+            shownFloat: prev ? Math.min(prev.shownFloat ?? shown, bodyText.length) : shown,
+            target: bodyText,
+            live: true,
+            lastAdvanceAt: grew ? performance.now() : (prev?.lastAdvanceAt || performance.now()),
+            settledIdle: grew ? false : Boolean(prev?.settledIdle),
+            settleFrames: null,
+          });
+          const initSlice = bodyText.slice(0, Math.max(shown, Math.min(4, bodyText.length)));
+          const tmp = document.createElement('div');
+          tmp.innerHTML = renderMarkdown(initSlice, true);
+          if (!prev?.settledIdle) applyTrailingGradient(tmp, 72);
+          proseHtml = `<div class="assistant-prose is-streaming" data-stream-key="${escapeHtml(streamKey)}">${tmp.innerHTML}</div>`;
+        } else {
+          const prev = streamCursor.get(streamKey);
+          if (prev && prev.shown < bodyText.length) {
+            prev.target = bodyText;
+            prev.live = false;
+            prev.settledIdle = false;
+            proseHtml = `<div class="assistant-prose is-streaming" data-stream-key="${escapeHtml(streamKey)}">${renderMarkdown(bodyText.slice(0, prev.shown), true)}</div>`;
+          } else {
+            streamCursor.delete(streamKey);
+            proseHtml = `<div class="assistant-prose" data-stream-key="${escapeHtml(streamKey)}">${renderMarkdown(bodyText, false)}</div>`;
+          }
+        }
+      }
+
+      // Pure-text default-collapsed tool summary RIGHT BELOW this step's prose!
+      const toolsHtml = renderStepToolsSummary(stepTools, `${stepKey}:tools`, manualOpen);
+
+      if (thinkingHtml || proseHtml || toolsHtml) {
+        const hasPrevStep = stepHtmlParts.length > 0;
+        stepHtmlParts.push(
+          `<div class="turn-step${hasPrevStep ? ' has-divider' : ''}${isDraft ? ' is-draft' : ''}" data-step-key="${escapeHtml(stepKey)}">` +
+          `${thinkingHtml}${proseHtml}${toolsHtml}` +
+          `</div>`
+        );
+      }
+    });
+
+    const combinedBody = allProseTexts.join('\n\n');
+    const hasTools = allTools.some((t) => t.call?.function?.name !== 'report_status');
+
     const turnState = !item.live
       ? (['failed', 'interrupted', 'cancelled'].includes(item.status) ? 'error' : 'done')
-      : isRunningTool ? 'working'
-      : combinedBody ? 'streaming'
+      : anyToolLive ? 'working'
+      : anyProseLive ? 'streaming'
       : 'thinking';
 
-    const thinkingHtml = renderThinkingDisclosure(item, turnKey, manualOpen, elapsedLabel);
-    const toolsHtml = renderToolActivity(item, turnKey, manualOpen);
-
     let liveHeaderHtml = '';
-    if (item.live && !thinkingHtml && !toolsHtml && !combinedBody) {
+    if (item.live && !stepHtmlParts.length) {
+      const liveTitle = stepTitles[`draft:${msgTotalCount}`] || STATUS_LABELS[item.status] || '正在分析问题';
       liveHeaderHtml =
         `<div class="live-status-row">` +
         `${brandActivityMarkSvg(true)}` +
-        `<span class="live-status-text is-shimmer">${escapeHtml(STATUS_LABELS[item.status] || '正在分析问题…')}</span>` +
+        `<span class="live-status-text is-shimmer">${escapeHtml(liveTitle)}</span>` +
         `</div>`;
-    }
-
-    let proseHtml = '';
-    if (combinedBody) {
-      if (item.live) {
-        const prev = streamCursor.get(turnKey);
-        const shown = prev ? Math.min(prev.shown, combinedBody.length) : 0;
-        streamCursor.set(turnKey, { shown, target: combinedBody, live: true });
-        const initSlice = combinedBody.slice(0, Math.max(shown, Math.min(4, combinedBody.length)));
-        const tmp = document.createElement('div');
-        tmp.innerHTML = renderMarkdown(initSlice, true);
-        applyTrailingGradient(tmp, 72);
-        proseHtml = `<div class="assistant-prose is-streaming" data-turn-key="${escapeHtml(turnKey)}">${tmp.innerHTML}</div>`;
-      } else {
-        const prev = streamCursor.get(turnKey);
-        if (prev && prev.shown < combinedBody.length) {
-          prev.target = combinedBody;
-          prev.live = false;
-          proseHtml = `<div class="assistant-prose is-streaming" data-turn-key="${escapeHtml(turnKey)}">${renderMarkdown(combinedBody.slice(0, prev.shown), true)}</div>`;
-        } else {
-          streamCursor.delete(turnKey);
-          proseHtml = `<div class="assistant-prose" data-turn-key="${escapeHtml(turnKey)}">${renderMarkdown(combinedBody, false)}</div>`;
-        }
-      }
-    } else if (!item.live && ['failed', 'interrupted', 'cancelled'].includes(item.status) && !hasTools) {
-      proseHtml = `<div class="assistant-pending">${escapeHtml(STATUS_LABELS[item.status] || '已停止')}</div>`;
+    } else if (!item.live && !stepHtmlParts.length && ['failed', 'interrupted', 'cancelled'].includes(item.status) && !hasTools) {
+      liveHeaderHtml = `<div class="assistant-pending">${escapeHtml(STATUS_LABELS[item.status] || '已停止')}</div>`;
     }
 
     const linksHtml = !item.live && combinedBody ? renderLinksPanel(combinedBody) : '';
     const artifactsHtml = renderArtifactsPanel(item);
+
     // Track unobtrusive TTFT & output throughput metrics
     let perfText = '';
     let pm = perfMetrics.get(turnKey);
@@ -927,10 +923,9 @@ export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy,
       }
     }
 
-    const modelLabel = item.final?.message?.model_label || '';
+    const modelLabel = item.final?.message?.model_label || messages.at(-1)?.message?.model_label || '';
     const metaRight = [perfText, modelLabel].filter(Boolean).join(' · ');
 
-    // Always reserve reply-actions slot (zero layout shift!) — hidden while live, glides in on done
     const actionsVisible = !item.live && Boolean(combinedBody);
     const actionsHtml =
       `<div class="reply-actions${actionsVisible ? ' is-visible' : ''}" aria-hidden="${!actionsVisible}">` +
@@ -938,59 +933,81 @@ export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy,
       (metaRight ? `<span class="reply-model-tag">${escapeHtml(metaRight)}</span>` : '') +
       `</div>`;
 
-    return `<article class="turn assistant" data-state="${turnState}">${liveHeaderHtml}${thinkingHtml}${toolsHtml}${proseHtml}${linksHtml}${artifactsHtml}${actionsHtml}</article>`;
+    const stepsWrapHtml = stepHtmlParts.length ? `<div class="turn-steps">${stepHtmlParts.join('')}</div>` : '';
+    return `<article class="turn assistant" data-state="${turnState}">${liveHeaderHtml}${stepsWrapHtml}${linksHtml}${artifactsHtml}${actionsHtml}</article>`;
   }
 
-  function renderPageHtml(page, idx, sessionId, isLatest) {
+  function renderPageHtml(page, idx, sessionId, isLatest, session) {
     const userHtml = page.user
       ? `<article class="turn user"><div class="user-bubble">${escapeHtml(contentToText(page.user.message?.content))}</div></article>`
       : '';
-    const asstHtml = page.assistant ? renderAssistantHtml(page.assistant, idx, sessionId) : '';
+    const asstHtml = page.assistant ? renderAssistantHtml(page.assistant, idx, sessionId, session) : '';
     return `<section class="qa-page${isLatest ? ' is-latest' : ''}" data-page-idx="${idx}">${userHtml}${asstHtml}</section>`;
   }
 
-  function patchWorkflowCard(curCard, nextCard) {
-    curCard.classList.toggle('is-live', nextCard.classList.contains('is-live'));
-    const wfKey = nextCard.dataset.wfKey;
-    if (wfKey && !manualOpen.has(wfKey)) {
-      const wantOpen = nextCard.classList.contains('is-open');
-      curCard.classList.toggle('is-open', wantOpen);
-      curCard.querySelector('.wf-head')?.setAttribute('aria-expanded', String(wantOpen));
-    }
-    const curTitle = curCard.querySelector('.wf-head-title');
-    const nextTitle = nextCard.querySelector('.wf-head-title');
-    if (curTitle && nextTitle) {
-      curTitle.classList.toggle('is-shimmer', nextTitle.classList.contains('is-shimmer'));
-      if (curTitle.textContent !== nextTitle.textContent) curTitle.textContent = nextTitle.textContent;
-    }
-    const curMeta = curCard.querySelector('.wf-head-meta');
-    const nextMeta = nextCard.querySelector('.wf-head-meta');
-    if (curMeta && nextMeta && curMeta.textContent !== nextMeta.textContent) curMeta.textContent = nextMeta.textContent;
+  function patchTurnStep(curStep, nextStep) {
+    curStep.className = nextStep.className;
+    const sameShape =
+      curStep.children.length === nextStep.children.length &&
+      Array.from(curStep.children).every((el, k) => el.classList[0] === nextStep.children[k].classList[0]);
 
-    const curList = curCard.querySelector('.wf-timeline');
-    const nextList = nextCard.querySelector('.wf-timeline');
-    if (!curList || !nextList) return;
-    const nextSteps = Array.from(nextList.children);
-    while (curList.children.length > nextSteps.length) curList.lastElementChild.remove();
-    for (let i = 0; i < nextSteps.length; i++) {
-      const nStep = nextSteps[i];
-      const cStep = curList.children[i];
-      if (!cStep) {
-        curList.appendChild(nStep.cloneNode(true));
-      } else {
-        cStep.classList.toggle('is-live', nStep.classList.contains('is-live'));
-        const cNode = cStep.querySelector('.wf-node');
-        const nNode = nStep.querySelector('.wf-node');
-        if (cNode && nNode && cNode.className !== nNode.className) cNode.replaceWith(nNode.cloneNode(true));
-        const cT = cStep.querySelector('.wf-step-title');
-        const nT = nStep.querySelector('.wf-step-title');
-        if (cT && nT) {
-          cT.classList.toggle('is-shimmer', nT.classList.contains('is-shimmer'));
-          if (cT.textContent !== nT.textContent) cT.textContent = nT.textContent;
+    if (!sameShape) {
+      // Preserve any live streaming prose node while updating siblings cleanly
+      const existingLiveProse = curStep.querySelector('.assistant-prose[data-stream-key]');
+      const liveKey = existingLiveProse?.dataset.streamKey;
+      curStep.innerHTML = nextStep.innerHTML;
+      if (liveKey && streamCursor.has(liveKey)) {
+        const replacement = curStep.querySelector(`.assistant-prose[data-stream-key="${CSS.escape(liveKey)}"]`);
+        if (replacement && existingLiveProse) replacement.replaceWith(existingLiveProse);
+      }
+      return;
+    }
+
+    for (let c = 0; c < nextStep.children.length; c++) {
+      const curChild = curStep.children[c];
+      const nextChild = nextStep.children[c];
+      if (curChild.classList.contains('think-disc')) {
+        curChild.classList.toggle('is-live', nextChild.classList.contains('is-live'));
+        const tk = nextChild.dataset.thinkKey;
+        if (tk && !manualOpen.has(tk)) {
+          const wantOpen = nextChild.classList.contains('is-open');
+          curChild.classList.toggle('is-open', wantOpen);
+          curChild.querySelector('.think-disc-head')?.setAttribute('aria-expanded', String(wantOpen));
         }
-        const cD = cStep.querySelector('.wf-step-detail');
-        const nD = nStep.querySelector('.wf-step-detail');
-        if (cD && nD && cD.textContent !== nD.textContent) cD.textContent = nD.textContent;
+        const cTitle = curChild.querySelector('.think-disc-title');
+        const nTitle = nextChild.querySelector('.think-disc-title');
+        if (cTitle && nTitle) {
+          cTitle.classList.toggle('is-shimmer', nTitle.classList.contains('is-shimmer'));
+          if (cTitle.textContent !== nTitle.textContent) cTitle.textContent = nTitle.textContent;
+        }
+        const cMeta = curChild.querySelector('.think-disc-meta');
+        const nMeta = nextChild.querySelector('.think-disc-meta');
+        if (cMeta && nMeta && cMeta.textContent !== nMeta.textContent) cMeta.textContent = nMeta.textContent;
+        const cTxt = curChild.querySelector('.think-disc-text');
+        const nTxt = nextChild.querySelector('.think-disc-text');
+        if (cTxt && nTxt && cTxt.textContent !== nTxt.textContent) cTxt.textContent = nTxt.textContent;
+        const cMark = curChild.querySelector('.brand-act-mark');
+        const nMark = nextChild.querySelector('.brand-act-mark');
+        if (cMark && nMark && cMark.classList.contains('is-live') !== nMark.classList.contains('is-live')) {
+          cMark.replaceWith(nMark.cloneNode(true));
+        }
+      } else if (curChild.classList.contains('assistant-prose')) {
+        const sk = nextChild.dataset.streamKey;
+        if (!sk || !streamCursor.has(sk)) {
+          curChild.classList.remove('is-streaming');
+          syncProseBlocks(curChild, nextChild.innerHTML, 0);
+        }
+      } else if (curChild.classList.contains('step-tools-quiet')) {
+        curChild.classList.toggle('is-live', nextChild.classList.contains('is-live'));
+        curChild.classList.toggle('is-err', nextChild.classList.contains('is-err'));
+        const cHead = curChild.querySelector('.step-tools-head');
+        const nHead = nextChild.querySelector('.step-tools-head');
+        if (cHead && nHead && cHead.innerHTML !== nHead.innerHTML) cHead.innerHTML = nHead.innerHTML;
+        const cList = curChild.querySelector('.tool-activity');
+        const nList = nextChild.querySelector('.tool-activity');
+        if (cList && nList && cList.innerHTML !== nList.innerHTML) cList.innerHTML = nList.innerHTML;
+      } else if (curChild.outerHTML !== nextChild.outerHTML) {
+        curStep.replaceChild(nextChild.cloneNode(true), curChild);
       }
     }
   }
@@ -1026,7 +1043,7 @@ export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy,
           homeMeta?.effort ? `思考 ${homeMeta.effort}` : '',
           homeMeta?.search ? '联网' : '',
         ].filter(Boolean);
-        const nibSvg =
+        const loopSvg =
           `<svg class="home-nib" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">` +
           `<path d="M7.5 16.5a4.5 4.5 0 0 1 0-9c2.5 0 4.5 3 4.5 4.5s2 4.5 4.5 4.5a4.5 4.5 0 0 0 0-9c-2.5 0-4.5 3-4.5 4.5s-2 4.5-4.5 4.5z"/></svg>`;
         const starters = [
@@ -1038,7 +1055,7 @@ export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy,
         threadEl.innerHTML =
           `<section class="chat-empty home-canvas">` +
           `<div class="home-head">` +
-          `<div class="home-status-pill">${nibSvg}<span>${escapeHtml(statusParts.join(' · '))}</span></div>` +
+          `<div class="home-status-pill">${loopSvg}<span>${escapeHtml(statusParts.join(' · '))}</span></div>` +
           `<h1 class="home-title">${escapeHtml(greeting)}</h1>` +
           `<div class="home-rule"></div>` +
           `</div>` +
@@ -1075,6 +1092,8 @@ export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy,
       lastPageSignatures.pop();
     }
 
+    const stepTitlesSig = session?.stepTitles ? Object.entries(session.stepTitles).map(([k, v]) => `${k}=${v}`).join('|') : '';
+
     for (let i = 0; i < pages.length; i++) {
       const page = pages[i];
       const isLatest = i === pages.length - 1;
@@ -1084,15 +1103,19 @@ export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy,
         contentToText(page.user?.message?.content).length,
         a?.live || false,
         a?.status || '',
-        contentToText(a?.final?.message?.content).length,
-        (a?.notes || []).map((n) => contentToText(n.message?.content).length),
-        a?.reasoning?.length || 0,
+        (a?.messages || []).map((m) => [
+          m.key,
+          contentToText(m.message?.content).length,
+          String(m.message?.reasoning_content || '').length,
+          (m.message?.tool_calls || []).length,
+        ]),
         (a?.tools || []).map((t) => [t.call?.id, t.status, t.progress?.stdout?.length || 0, t.result?.stdout?.length || 0]),
+        stepTitlesSig,
       ]);
       if (sig === lastPageSignatures[i] && threadEl.children[i]) continue;
       lastPageSignatures[i] = sig;
 
-      const html = renderPageHtml(page, i, sessionId, isLatest);
+      const html = renderPageHtml(page, i, sessionId, isLatest, session);
       const wrap = document.createElement('div');
       wrap.innerHTML = html;
       const nextPage = wrap.firstElementChild;
@@ -1111,48 +1134,19 @@ export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy,
             for (let c = 0; c < nextAsst.children.length; c++) {
               const curChild = curAsst.children[c];
               const nextChild = nextAsst.children[c];
-              if (curChild.classList.contains('think-disc')) {
-                curChild.classList.toggle('is-live', nextChild.classList.contains('is-live'));
-                const tk = nextChild.dataset.thinkKey;
-                if (tk && !manualOpen.has(tk)) {
-                  const wantOpen = nextChild.classList.contains('is-open');
-                  curChild.classList.toggle('is-open', wantOpen);
-                  curChild.querySelector('.think-disc-head')?.setAttribute('aria-expanded', String(wantOpen));
-                }
-                const cTitle = curChild.querySelector('.think-disc-title');
-                const nTitle = nextChild.querySelector('.think-disc-title');
-                if (cTitle && nTitle) {
-                  cTitle.classList.toggle('is-shimmer', nTitle.classList.contains('is-shimmer'));
-                  if (cTitle.textContent !== nTitle.textContent) cTitle.textContent = nTitle.textContent;
-                }
-                const cMeta = curChild.querySelector('.think-disc-meta');
-                const nMeta = nextChild.querySelector('.think-disc-meta');
-                if (cMeta && nMeta && cMeta.textContent !== nMeta.textContent) cMeta.textContent = nMeta.textContent;
-                const cTxt = curChild.querySelector('.think-disc-text');
-                const nTxt = nextChild.querySelector('.think-disc-text');
-                if (cTxt && nTxt && cTxt.textContent !== nTxt.textContent) cTxt.textContent = nTxt.textContent;
-              } else if (curChild.classList.contains('tool-activity')) {
-                const nextRows = Array.from(nextChild.children);
-                while (curChild.children.length > nextRows.length) curChild.lastElementChild.remove();
-                for (let r = 0; r < nextRows.length; r++) {
-                  const nr = nextRows[r];
-                  const cr = curChild.children[r];
-                  if (!cr) {
-                    curChild.appendChild(nr.cloneNode(true));
+              if (curChild.classList.contains('turn-steps')) {
+                const nextSteps = Array.from(nextChild.children);
+                while (curChild.children.length > nextSteps.length) curChild.lastElementChild.remove();
+                for (let sIdx = 0; sIdx < nextSteps.length; sIdx++) {
+                  const ns = nextSteps[sIdx];
+                  const cs = curChild.children[sIdx];
+                  if (!cs) {
+                    curChild.appendChild(ns.cloneNode(true));
+                  } else if (cs.dataset.stepKey === ns.dataset.stepKey) {
+                    patchTurnStep(cs, ns);
                   } else {
-                    cr.classList.toggle('is-live', nr.classList.contains('is-live'));
-                    const cL = cr.querySelector('.ta-label'), nL = nr.querySelector('.ta-label');
-                    if (cL && nL) cL.classList.toggle('is-shimmer', nL.classList.contains('is-shimmer'));
-                    const cD = cr.querySelector('.ta-detail'), nD = nr.querySelector('.ta-detail');
-                    if (cD && nD && cD.textContent !== nD.textContent) cD.textContent = nD.textContent;
-                    const cH = cr.querySelector('.ta-head'), nH = nr.querySelector('.ta-head');
-                    if (cH && nH && cH.innerHTML !== nH.innerHTML) cH.innerHTML = nH.innerHTML;
+                    curChild.replaceChild(ns.cloneNode(true), cs);
                   }
-                }
-              } else if (curChild.classList.contains('assistant-prose')) {
-                const tk = nextChild.dataset.turnKey;
-                if (!streamCursor.has(tk)) {
-                  syncProseBlocks(curChild, nextChild.innerHTML, false);
                 }
               } else if (curChild.classList.contains('reply-actions')) {
                 curChild.className = nextChild.className;
