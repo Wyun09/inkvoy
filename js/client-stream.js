@@ -16,6 +16,6 @@ export function createClientStream() {
       if(choice.finish_reason){finished=true;finishReason=choice.finish_reason;}
     }
   }
-  function finish(){if(error)throw error;if(!finished)throw new Error('流式回复提前中断，未执行未确认的工具。');if(calls.length){message.tool_calls=calls;if(!message.content)message.content=null;}return {choices:[{message,finish_reason:finishReason}],usage,usage_meta:usageMeta};}
+  function finish(){if(error)throw error;if(!finished)throw new Error('流式回复提前中断，未执行未确认的工具。');const validCalls=calls.filter(Boolean);if(validCalls.length){for(const c of validCalls){if(!c.function.arguments||!c.function.arguments.trim())c.function.arguments='{}';}message.tool_calls=validCalls;if(!message.content)message.content=null;}return {choices:[{message,finish_reason:finishReason}],usage,usage_meta:usageMeta};}
   return {push,finish,preview:()=>({content:message.content,reasoning:message.reasoning_content||'',phase:'generating'})};
 }

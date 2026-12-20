@@ -398,65 +398,88 @@ function syncProseBlocks(proseEl, nextHtml, applyWave) {
   }
 }
 
-function renderWorkflowCard(turn, turnKey, manualOpenState, elapsedLabel) {
-  const steps = buildWorkflowSteps(turn);
-  if (!steps.length) return '';
+function renderThinkingDisclosure(turn, turnKey, manualOpenState, elapsedLabel) {
+  const rawReasoning = String(turn.reasoning || '').trim();
+  if (!rawReasoning) return '';
 
-  const runningStep = steps.find((s) => s.status === 'running' || s.status === 'queued');
-  const failedCount = steps.filter((s) => s.status === 'failed').length;
   const hasFinal = Boolean(contentToText(turn.final?.message?.content).trim());
-  const totalToolMs = (turn.tools || []).reduce((sum, t) => sum + (Number(t.progress?.durationMs || t.result?.durationMs) || 0), 0);
-  const durText = elapsedLabel || formatDuration(totalToolMs);
+  const isRunningTool = (turn.tools || []).some((t) => t.status === 'running' || t.status === 'queued');
+  const isThinkingNow = Boolean(turn.live && !hasFinal && !isRunningTool);
 
-  const wfKey = `${turnKey}:wf`;
-  const isLive = Boolean(runningStep);
-  // Auto-collapse smoothly the moment final prose starts (unless user explicitly pinned it open)
-  const isOpen = manualOpenState.has(wfKey) ? manualOpenState.get(wfKey) : (isLive && !hasFinal);
+  const thinkKey = `${turnKey}:think`;
+  // Auto-collapse smoothly when final prose starts (unless manually opened by user)
+  const isOpen = manualOpenState.has(thinkKey) ? manualOpenState.get(thinkKey) : isThinkingNow;
+  const label = isThinkingNow ? '正在思考' : '已思考';
+  const meta = elapsedLabel || '';
 
-  const headline = runningStep
-    ? runningStep.title
-    : (steps.length === 1 ? steps[0].title : `已完成 ${steps.length} 个步骤`);
+  return (
+    `<div class="think-disc ${isOpen ? 'is-open' : ''} ${isThinkingNow ? 'is-live' : ''}" data-think-key="${escapeHtml(thinkKey)}">` +
+    `<button type="button" class="think-disc-head" data-toggle-key="${escapeHtml(thinkKey)}" aria-expanded="${isOpen}">` +
+    `<span class="think-disc-title${isThinkingNow ? ' is-shimmer' : ''}">${label}</span>` +
+    (meta ? `<span class="think-disc-meta">${escapeHtml(meta)}</span>` : '') +
+    `${svgIcon('chevronRight', 'ic xs think-chev')}` +
+    `</button>` +
+    `<div class="think-collapse"><div class="think-body"><div class="think-disc-text">${escapeHtml(rawReasoning)}</div></div></div>` +
+    `</div>`
+  );
+}
 
-  const stepsHtml = steps.map((step) => {
-    const stepKey = `${turnKey}:step:${step.id}`;
-    const hasDetail = Boolean(step.detail);
-    const stepOpen = hasDetail && (manualOpenState.has(stepKey) ? manualOpenState.get(stepKey) : false);
-    const isRunning = step.status === 'running' || step.status === 'queued';
-    const isFailed = step.status === 'failed';
-    const dotHtml = isRunning
-      ? `<span class="wf-node is-running"></span>`
+function renderToolActivity(turn, turnKey, manualOpenState) {
+  const tools = turn.tools || [];
+  if (!tools.length) return '';
+
+  const rowsHtml = tools.map((tool, idx) => {
+    const name = tool.call?.function?.name || 'tool';
+    const args = tool.args || {};
+    const label = TOOL_LABELS[name] || name;
+    const argRaw = String(args.query || args.path || args.url || args.command || args.action || '').trim();
+    const shortArg = argRaw
+      ? (argRaw.includes('/') && !argRaw.startsWith('http') ? argRaw.split('/').pop() : argRaw).slice(0, 32)
+      : '';
+    const st = tool.status || 'completed';
+    const normStatus = st === 'returned' ? 'completed' : st;
+    const isRunning = normStatus === 'running' || normStatus === 'queued';
+    const isFailed = normStatus === 'failed';
+    const dur = formatDuration(tool.progress?.durationMs || tool.result?.durationMs);
+
+    const stdout = tool.progress?.stdout || tool.result?.stdout || '';
+    const stderr = tool.progress?.stderr || tool.result?.stderr || '';
+    const errText = tool.result?.error || '';
+    const detailParts = [];
+    if (name === 'terminal' && args.command) detailParts.push(`$ ${String(args.command).slice(0, 1600)}`);
+    if (stdout) detailParts.push(String(stdout).slice(-3200));
+    if (stderr) detailParts.push(String(stderr).slice(-1600));
+    if (errText) detailParts.push(`错误：${errText}`);
+    const detail = detailParts.join('\n\n');
+    const hasDetail = Boolean(detail);
+    const toolKey = `${turnKey}:tool:${idx}`;
+    const isOpen = hasDetail && (manualOpenState.has(toolKey) ? manualOpenState.get(toolKey) : false);
+
+    const statusMark = isRunning
+      ? `<span class="ta-dot is-running"></span>`
       : isFailed
-        ? `<span class="wf-node is-failed"></span>`
-        : `<span class="wf-node is-done">${svgIcon('check', 'ic xs')}</span>`;
+        ? `<span class="ta-dot is-failed"></span>`
+        : `<span class="ta-check">${svgIcon('check', 'ic xs')}</span>`;
 
     return (
-      `<div class="wf-step ${stepOpen ? 'is-open' : ''} ${isRunning ? 'is-live' : ''}" data-step-id="${escapeHtml(step.id)}">` +
-      `<div class="wf-rail-col">${dotHtml}<span class="wf-rail-line"></span></div>` +
-      `<div class="wf-step-main">` +
-      `<button type="button" class="wf-step-head" ${hasDetail ? `data-toggle-key="${escapeHtml(stepKey)}"` : 'disabled'} aria-expanded="${stepOpen}">` +
-      (step.kind === 'tool' ? `<span class="wf-step-ic">${svgIcon(toolIconName(step.toolName), 'ic xs')}</span>` : '') +
-      `<span class="wf-step-title${isRunning ? ' is-shimmer' : ''}">${escapeHtml(step.title)}</span>` +
-      (step.dur ? `<span class="wf-step-dur">${escapeHtml(step.dur)}</span>` : '') +
+      `<div class="ta-item ${isOpen ? 'is-open' : ''} ${isRunning ? 'is-live' : ''}" data-tool-key="${escapeHtml(toolKey)}">` +
+      `<button type="button" class="ta-head" ${hasDetail ? `data-toggle-key="${escapeHtml(toolKey)}"` : 'disabled'} aria-expanded="${isOpen}">` +
+      `<span class="ta-ic">${svgIcon(toolIconName(name), 'ic xs')}</span>` +
+      `<span class="ta-label${isRunning ? ' is-shimmer' : ''}">${escapeHtml(label)}</span>` +
+      (shortArg ? `<span class="ta-arg">${escapeHtml(shortArg)}</span>` : '') +
+      `<span class="grow"></span>` +
+      (dur ? `<span class="ta-dur">${escapeHtml(dur)}</span>` : '') +
+      `${statusMark}` +
       (hasDetail ? svgIcon('chevronRight', 'ic xs think-chev') : '') +
       `</button>` +
       (hasDetail
-        ? `<div class="think-collapse"><div class="think-body"><div class="wf-step-detail${step.isErr ? ' is-err' : ''}">${escapeHtml(step.detail)}</div></div></div>`
+        ? `<div class="think-collapse"><div class="think-body"><div class="ta-detail${errText || stderr ? ' is-err' : ''}">${escapeHtml(detail)}</div></div></div>`
         : '') +
-      `</div></div>`
+      `</div>`
     );
   }).join('');
 
-  return (
-    `<div class="wf-card ${isOpen ? 'is-open' : ''} ${isLive ? 'is-live' : ''}" data-wf-key="${escapeHtml(wfKey)}">` +
-    `<button type="button" class="wf-head" data-toggle-key="${escapeHtml(wfKey)}" aria-expanded="${isOpen}">` +
-    `<span class="wf-head-title${isLive ? ' is-shimmer' : ''}">${escapeHtml(headline)}</span>` +
-    `<span class="wf-head-meta">${durText ? escapeHtml(durText) : `${steps.length} 步`}</span>` +
-    (failedCount ? `<span class="wf-badge failed">${failedCount} 失败</span>` : '') +
-    `${svgIcon('chevronRight', 'ic sm think-chev')}` +
-    `</button>` +
-    `<div class="think-collapse"><div class="think-body"><div class="wf-timeline">${stepsHtml}</div></div></div>` +
-    `</div>`
-  );
+  return `<div class="tool-activity">${rowsHtml}</div>`;
 }
 
 function renderArtifactsPanel(turn) {
@@ -642,7 +665,7 @@ export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy,
     const togBtn = event.target.closest('[data-toggle-key]');
     if (togBtn) {
       const key = togBtn.dataset.toggleKey;
-      const box = togBtn.closest('.wf-card, .wf-step');
+      const box = togBtn.closest('.think-disc, .ta-item, .wf-card, .wf-step');
       if (box) {
         const next = !box.classList.contains('is-open');
         manualOpen.set(key, next);
@@ -688,7 +711,7 @@ export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy,
       for (const [turnKey, rec] of thinkTimers.entries()) {
         if (rec.finishedMs != null) continue;
         anyLive = true;
-        const metaEl = threadEl.querySelector(`.wf-card[data-wf-key="${CSS.escape(turnKey + ':wf')}"] .wf-head-meta`);
+        const metaEl = threadEl.querySelector(`.think-disc[data-think-key="${CSS.escape(turnKey + ':think')}"] .think-disc-meta`);
         if (metaEl) {
           metaEl.textContent = `${((Date.now() - rec.startedAt) / 1000).toFixed(1)}s`;
         }
@@ -770,10 +793,11 @@ export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy,
       : combinedBody ? 'streaming'
       : 'thinking';
 
-    const workflowHtml = renderWorkflowCard(item, turnKey, manualOpen, elapsedLabel);
+    const thinkingHtml = renderThinkingDisclosure(item, turnKey, manualOpen, elapsedLabel);
+    const toolsHtml = renderToolActivity(item, turnKey, manualOpen);
 
     let liveHeaderHtml = '';
-    if (item.live && !workflowHtml && !combinedBody) {
+    if (item.live && !thinkingHtml && !toolsHtml && !combinedBody) {
       liveHeaderHtml =
         `<div class="live-status-row">` +
         `<span class="live-status-text is-shimmer">${escapeHtml(STATUS_LABELS[item.status] || '正在思考…')}</span>` +
@@ -838,7 +862,7 @@ export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy,
       (metaRight ? `<span class="reply-model-tag">${escapeHtml(metaRight)}</span>` : '') +
       `</div>`;
 
-    return `<article class="turn assistant" data-state="${turnState}">${liveHeaderHtml}${workflowHtml}${proseHtml}${linksHtml}${artifactsHtml}${actionsHtml}</article>`;
+    return `<article class="turn assistant" data-state="${turnState}">${liveHeaderHtml}${thinkingHtml}${toolsHtml}${proseHtml}${linksHtml}${artifactsHtml}${actionsHtml}</article>`;
   }
 
   function renderPageHtml(page, idx, sessionId, isLatest) {
@@ -1011,8 +1035,44 @@ export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy,
             for (let c = 0; c < nextAsst.children.length; c++) {
               const curChild = curAsst.children[c];
               const nextChild = nextAsst.children[c];
-              if (curChild.classList.contains('wf-card')) {
-                patchWorkflowCard(curChild, nextChild);
+              if (curChild.classList.contains('think-disc')) {
+                curChild.classList.toggle('is-live', nextChild.classList.contains('is-live'));
+                const tk = nextChild.dataset.thinkKey;
+                if (tk && !manualOpen.has(tk)) {
+                  const wantOpen = nextChild.classList.contains('is-open');
+                  curChild.classList.toggle('is-open', wantOpen);
+                  curChild.querySelector('.think-disc-head')?.setAttribute('aria-expanded', String(wantOpen));
+                }
+                const cTitle = curChild.querySelector('.think-disc-title');
+                const nTitle = nextChild.querySelector('.think-disc-title');
+                if (cTitle && nTitle) {
+                  cTitle.classList.toggle('is-shimmer', nTitle.classList.contains('is-shimmer'));
+                  if (cTitle.textContent !== nTitle.textContent) cTitle.textContent = nTitle.textContent;
+                }
+                const cMeta = curChild.querySelector('.think-disc-meta');
+                const nMeta = nextChild.querySelector('.think-disc-meta');
+                if (cMeta && nMeta && cMeta.textContent !== nMeta.textContent) cMeta.textContent = nMeta.textContent;
+                const cTxt = curChild.querySelector('.think-disc-text');
+                const nTxt = nextChild.querySelector('.think-disc-text');
+                if (cTxt && nTxt && cTxt.textContent !== nTxt.textContent) cTxt.textContent = nTxt.textContent;
+              } else if (curChild.classList.contains('tool-activity')) {
+                const nextRows = Array.from(nextChild.children);
+                while (curChild.children.length > nextRows.length) curChild.lastElementChild.remove();
+                for (let r = 0; r < nextRows.length; r++) {
+                  const nr = nextRows[r];
+                  const cr = curChild.children[r];
+                  if (!cr) {
+                    curChild.appendChild(nr.cloneNode(true));
+                  } else {
+                    cr.classList.toggle('is-live', nr.classList.contains('is-live'));
+                    const cL = cr.querySelector('.ta-label'), nL = nr.querySelector('.ta-label');
+                    if (cL && nL) cL.classList.toggle('is-shimmer', nL.classList.contains('is-shimmer'));
+                    const cD = cr.querySelector('.ta-detail'), nD = nr.querySelector('.ta-detail');
+                    if (cD && nD && cD.textContent !== nD.textContent) cD.textContent = nD.textContent;
+                    const cH = cr.querySelector('.ta-head'), nH = nr.querySelector('.ta-head');
+                    if (cH && nH && cH.innerHTML !== nH.innerHTML) cH.innerHTML = nH.innerHTML;
+                  }
+                }
               } else if (curChild.classList.contains('assistant-prose')) {
                 const tk = nextChild.dataset.turnKey;
                 if (!streamCursor.has(tk)) {

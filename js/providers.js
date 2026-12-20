@@ -16,8 +16,22 @@ const validators=new WeakMap();
 export function validateProviderCompletion(response,requestId,tools=LOCAL_TOOLS){
  const message=response?.choices?.[0]?.message;if(!message||message.role!=='assistant'||message.content!=null&&typeof message.content!=='string')throw new Error('接口没有返回有效的 assistant 消息');
  if(response.choices[0].finish_reason==='length'&&message.tool_calls?.length)throw new Error('工具参数被模型输出上限截断，未执行工具');
- if(message.tool_calls){if(!Array.isArray(message.tool_calls)||message.tool_calls.length>32)throw new Error('接口返回的工具调用数量不正确');if(!validators.has(tools)){validators.set(tools,new Map(tools.map(t=>{const schema=t.function.parameters||{type:'object'},dialect=String(schema.$schema||''),Validator=dialect.includes('2020-12')?Ajv2020:dialect.includes('2019-09')?Ajv2019:Ajv;return [t.function.name,new Validator({strict:false,allErrors:false,validateFormats:false}).compile(schema)];})));}
-  const ids=new Set();for(const [index,call]of message.tool_calls.entries()){let args;try{args=JSON.parse(call.function?.arguments);}catch{throw new Error('接口返回的工具参数不是完整 JSON');}const check=validators.get(tools).get(call.function?.name);if(!call.id||ids.has(call.id)||call.type!=='function'||!check||!check(args))throw new Error('接口返回了无效工具或参数，未执行本机操作');ids.add(call.id);call.id=requestId+'-tool-'+index;}
+ if(message.tool_calls){if(!Array.isArray(message.tool_calls)||message.tool_calls.length>32)throw new Error('接口返回的工具调用数量不正确');if(!validators.has(tools)){validators.set(tools,new Map(tools.map(t=>{const schema=t.function.parameters||{type:'object'},dialect=String(schema.$schema||''),Validator=dialect.includes('2020-12')?Ajv2020:dialect.includes('2019-09')?Ajv2019:Ajv;return [t.function.name,{check:new Validator({strict:false,allErrors:false,validateFormats:false,coerceTypes:true,removeAdditional:true,useDefaults:true}).compile(schema),required:new Set(Array.isArray(schema.required)?schema.required:[])}];})));}
+  const ids=new Set();for(const [index,call]of message.tool_calls.entries()){
+   if(!call||typeof call!=='object')throw new Error('接口返回了无效工具调用结构');
+   if(!call.type)call.type='function';
+   if(!call.id||ids.has(call.id))call.id=requestId+'-raw-'+index;
+   const rawArgs=typeof call.function?.arguments==='string'&&call.function.arguments.trim()?call.function.arguments:'{}';
+   let args;try{args=JSON.parse(rawArgs);}catch{throw new Error('接口返回的工具参数不是完整 JSON');}
+   if(args===null||typeof args!=='object'||Array.isArray(args))args={};
+   const entry=validators.get(tools).get(call.function?.name);
+   if(!entry)throw new Error(`接口调用了未注册的工具「${call.function?.name||'unknown'}」`);
+   // Strip null/undefined on optional fields before schema validation (common on DeepSeek/Flash models)
+   for(const k of Object.keys(args)){if((args[k]===null||args[k]===undefined)&&!entry.required.has(k))delete args[k];}
+   if(!entry.check(args))throw new Error(`工具「${call.function.name}」参数校验未通过，未执行本机操作`);
+   call.function.arguments=JSON.stringify(args);
+   ids.add(call.id);call.id=requestId+'-tool-'+index;
+  }
  }
  if(!message.content&&!message.tool_calls?.length)throw new Error('接口返回了空回答');const hit=response.usage?.prompt_cache_hit_tokens??response.usage?.prompt_tokens_details?.cached_tokens;response.usage_meta={source:'custom_api',usage:response.usage||null,cache:{status:Number.isFinite(hit)?hit>0?'hit':'miss':'unknown',tokens_reported:Number.isFinite(hit),...(Number.isFinite(hit)?{hit_tokens:hit}:{})}};return response;
 }
