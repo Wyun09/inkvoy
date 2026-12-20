@@ -5922,3 +5922,83 @@ body.is-pip .assistant-prose {
   font-size: 12.5px !important;
   white-space: nowrap !important;
 }
+
+
+/* --- v1.2.3 Gemini-Inspired Pure-White Minimal Composer --- */
+.composer-wrap {
+  padding: 6px 14px 10px !important;
+  background: transparent !important;
+}
+.composer-box.is-v2 {
+  background: #FFFFFF !important;
+  border: none !important;
+  border-radius: 28px !important;
+  padding: 12px 12px 10px 16px !important;
+  gap: 6px !important;
+  box-shadow: 0 6px 28px rgba(15, 23, 42, 0.085), 0 1px 4px rgba(15, 23, 42, 0.04) !important;
+  transition: transform 0.22s var(--spring-ease), box-shadow 0.24s var(--spring-ease) !important;
+}
+.composer-box.is-v2:focus-within {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 34px rgba(15, 23, 42, 0.11), 0 2px 8px rgba(15, 23, 42, 0.05) !important;
+}
+[data-theme="dark"] .composer-box.is-v2 {
+  background: #1C2029 !important;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
+}
+.composer-box.is-v2 .composer-input {
+  min-height: 26px !important;
+  max-height: 136px !important;
+  padding: 2px 4px 4px !important;
+  font-size: 16px !important;
+  line-height: 1.5 !important;
+  color: #111827 !important;
+  background: transparent !important;
+}
+[data-theme="dark"] .composer-box.is-v2 .composer-input {
+  color: #F3F4F6 !important;
+}
+.composer-box.is-v2 .composer-bar-foot {
+  padding-top: 2px !important;
+  min-height: 38px !important;
+  align-items: center !important;
+}
+.composer-box.is-v2 .composer-lead-btn {
+  width: 36px !important;
+  height: 36px !important;
+  border-radius: 999px !important;
+  background: transparent !important;
+  color: #1F2937 !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+.composer-box.is-v2 .composer-lead-btn:active {
+  background: #F3F5F8 !important;
+  transform: scale(0.9) !important;
+}
+[data-theme="dark"] .composer-box.is-v2 .composer-lead-btn {
+  color: #E5E7EB !important;
+}
+.composer-box.is-v2 .composer-lead-btn svg {
+  width: 20px !important;
+  height: 20px !important;
+}
+.composer-box.is-v2 .composer-mode-pills {
+  display: none !important;
+}
+.composer-box.is-v2 .send-btn {
+  width: 38px !important;
+  height: 38px !important;
+  border-radius: 999px !important;
+  background: #6366F1 !important;
+  color: #FFFFFF !important;
+  border: none !important;
+  box-shadow: 0 4px 14px rgba(99, 102, 241, 0.32) !important;
+}
+.composer-box.is-v2 .send-btn:active {
+  transform: scale(0.9) !important;
+}
+.composer-box.is-v2 .send-btn.is-stop {
+  background: #EF4444 !important;
+  box-shadow: 0 4px 14px rgba(239, 68, 68, 0.32) !important;
+}

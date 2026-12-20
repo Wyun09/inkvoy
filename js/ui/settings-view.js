@@ -2065,6 +2065,45 @@ export function createSettingsView(container, {
     savePrefs({ toastStyle: style });
     renderV122Prefs();
 
+    const label = btn.querySelector('.s-toast-opt-title')?.textContent || style;
+    toast(`已切换 Toast 风格：${label}`, { style, type: 'success' });
+  });
+  q('#s-approval-seg')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-val]');
+    if (!btn) return;
+    const mode = btn.dataset.val;
+    savePrefs({ commandApprovalMode: mode });
+    renderV122Prefs();
+    toast(mode === 'confirm' ? '已开启高危命令审核模式' : '已切换为免审核极速模式');
+  });
+  q('#s-guide-sw')?.addEventListener('click', () => {
+    const next = !loadPrefs().autoLoadProjectGuide;
+    savePrefs({ autoLoadProjectGuide: next });
+    renderV122Prefs();
+    toast(next ? '已开启项目 INKVOY.md 自动加载' : '已关闭项目 INKVOY.md 自动加载');
+  });
+  q('#s-preset-grid')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('.s-preset-chip[data-preset]');
+    if (!btn) return;
+    const preset = btn.dataset.preset;
+    savePrefs({ promptPreset: preset });
+    renderV122Prefs();
+    const label = btn.querySelector('strong')?.textContent || preset;
+    toast(`AI 模式已切换：${label}`);
+  });
+  q('#s-custom-sys-save')?.addEventListener('click', () => {
+    const val = (q('#s-custom-sys-prompt')?.value || '').trim();
+    savePrefs({ customPrompt: val });
+    toast(val ? '全局附加系统提示词已保存' : '已清空全局附加提示词');
+  });
+  q('#s-custom-sys-clear')?.addEventListener('click', () => {
+    if (q('#s-custom-sys-prompt')) q('#s-custom-sys-prompt').value = '';
+    savePrefs({ customPrompt: '' });
+    toast('已清空全局附加提示词');
+  });
+  window.addEventListener('inkvoy-prefs-changed', renderV122Prefs);
+  renderV122Prefs();
+
   // === v1.2.2 SOCKS5 / HTTP Proxy & Split-Routing Controls ===
   let proxyState = { mode: 'system', host: '127.0.0.1', port: 0, username: '', password: '', aiDirect: true, browserProxy: true };
   function syncProxyUi(cfg) {
@@ -2145,44 +2184,6 @@ export function createSettingsView(container, {
     }
   });
   void refreshProxyConfig();
-    const label = btn.querySelector('.s-toast-opt-title')?.textContent || style;
-    toast(`已切换 Toast 风格：${label}`, { style, type: 'success' });
-  });
-  q('#s-approval-seg')?.addEventListener('click', (e) => {
-    const btn = e.target.closest('button[data-val]');
-    if (!btn) return;
-    const mode = btn.dataset.val;
-    savePrefs({ commandApprovalMode: mode });
-    renderV122Prefs();
-    toast(mode === 'confirm' ? '已开启高危命令审核模式' : '已切换为免审核极速模式');
-  });
-  q('#s-guide-sw')?.addEventListener('click', () => {
-    const next = !loadPrefs().autoLoadProjectGuide;
-    savePrefs({ autoLoadProjectGuide: next });
-    renderV122Prefs();
-    toast(next ? '已开启项目 INKVOY.md 自动加载' : '已关闭项目 INKVOY.md 自动加载');
-  });
-  q('#s-preset-grid')?.addEventListener('click', (e) => {
-    const btn = e.target.closest('.s-preset-chip[data-preset]');
-    if (!btn) return;
-    const preset = btn.dataset.preset;
-    savePrefs({ promptPreset: preset });
-    renderV122Prefs();
-    const label = btn.querySelector('strong')?.textContent || preset;
-    toast(`AI 模式已切换：${label}`);
-  });
-  q('#s-custom-sys-save')?.addEventListener('click', () => {
-    const val = (q('#s-custom-sys-prompt')?.value || '').trim();
-    savePrefs({ customPrompt: val });
-    toast(val ? '全局附加系统提示词已保存' : '已清空全局附加提示词');
-  });
-  q('#s-custom-sys-clear')?.addEventListener('click', () => {
-    if (q('#s-custom-sys-prompt')) q('#s-custom-sys-prompt').value = '';
-    savePrefs({ customPrompt: '' });
-    toast('已清空全局附加提示词');
-  });
-  window.addEventListener('inkvoy-prefs-changed', renderV122Prefs);
-  renderV122Prefs();
   renderHubView(getCachedHubData());
 
   return {

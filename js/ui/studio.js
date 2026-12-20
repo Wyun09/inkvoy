@@ -12,7 +12,7 @@ import { createQuestionView } from './questions.js';
 import { createFileManager } from './file-manager.js';
 import { createSettingsView } from './settings-view.js';
 import { initOceanBackground } from './ocean-bg.js';
-import { syncHub, getActiveAnnouncement, dismissAnnouncement, getCachedHubData, getHubUrl } from '../hub.js';
+import { syncHub, getActiveAnnouncement, dismissAnnouncement, getCachedHubData, getHubUrl, resolveHubAssetUrl } from '../hub.js';
 import { loadPrefs, savePrefs, getSlashCommands, inferToastTone } from '../preferences.js';
 
 export function initStudio({ client, native, providers, agentTools, extensions, memory }) {
@@ -156,7 +156,7 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
           <div class="slash-popover" id="slash-menu" role="listbox" hidden></div>
           <form class="composer-box is-v2" id="chat-form">
             <div class="composer-chips" id="composer-chips" hidden></div>
-            <textarea class="composer-input" id="chat-input" rows="1" placeholder="发消息（/ 指令 · @ 引用）" aria-label="输入消息"></textarea>
+            <textarea class="composer-input" id="chat-input" rows="1" placeholder="" aria-label="输入消息"></textarea>
             <div class="composer-bar-foot">
               <div class="composer-foot-left">
                 <button type="button" class="composer-lead-btn" id="btn-tools-sheet" aria-label="工具与模式">${svgIcon('plus', 'ic sm')}</button>
@@ -725,7 +725,7 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
       modal.remove();
     });
     modal.querySelector('#hub-modal-act')?.addEventListener('click', () => {
-      if (ann.actionUrl) uiAction('open-url', { url: ann.actionUrl });
+      if (ann.actionUrl) uiAct('open-url', { url: resolveHubAssetUrl(getHubUrl(), ann.actionUrl) });
       modal.remove();
     });
   }
