@@ -344,7 +344,6 @@ function renderStepThinking(rawReasoning, aiTitle, isThinkingNow, thinkKey, manu
     `<button type="button" class="think-disc-head" ${rawReasoning ? `data-toggle-key="${escapeHtml(thinkKey)}"` : 'disabled'} aria-expanded="${isOpen}">` +
     `${brandActivityMarkSvg(isThinkingNow)}` +
     `<span class="think-disc-title${isThinkingNow ? ' is-shimmer' : ''}">${escapeHtml(titleText)}</span>` +
-    (elapsedLabel ? `<span class="think-disc-meta">${escapeHtml(elapsedLabel)}</span>` : '') +
     (rawReasoning ? svgIcon('chevronRight', 'ic xs think-chev') : '') +
     `</button>` +
     (rawReasoning
@@ -437,10 +436,7 @@ function renderStepToolsSummary(tools, groupKey, manualOpenState) {
   return (
     `<div class="step-tools-quiet ${isOpen ? 'is-open' : ''} ${isLive ? 'is-live' : ''}" data-group-key="${escapeHtml(groupKey)}">` +
     `<button type="button" class="step-tools-head" data-toggle-key="${escapeHtml(groupKey)}" aria-expanded="${isOpen}">` +
-    (isLive ? brandActivityMarkSvg(true) : '') +
-    (isLive
-      ? `<span class="step-tools-live is-shimmer">${escapeHtml(runningLabel)}</span><span class="step-tools-sep">·</span><span class="step-tools-text">${escapeHtml(countSummary)}</span>`
-      : `<span class="step-tools-text">${escapeHtml(countSummary)}</span>`) +
+    `<span class="step-tools-text">${escapeHtml(countSummary)}</span>` +
     `${svgIcon('chevronRight', 'ic xs think-chev')}` +
     `</button>` +
     `<div class="think-collapse"><div class="think-body"><div class="tool-activity is-grouped">${rowsHtml}</div></div></div>` +
@@ -837,7 +833,6 @@ export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy,
       if (!rec && item.live) {
         rec = { startedAt: Date.now(), finishedMs: null };
         thinkTimers.set(topThinkKey, rec);
-        ensureTimerTicker();
       }
       if (rec) {
         if (!item.live && rec.finishedMs == null) {
