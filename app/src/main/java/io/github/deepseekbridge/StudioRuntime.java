@@ -201,8 +201,40 @@ public final class StudioRuntime {
     }
     private static String quoteShell(String text){return "'"+text.replace("'","'\\''")+"'";}
     private ExtensionHub.Child launchExtension(String project,JSONObject config)throws Exception{
-        if(!installer.status().optBoolean("installed"))throw new IOException("请先在工具与环境中初始化 Debian，再连接本机 MCP 服务");ensure(project);StringBuilder command=new StringBuilder("exec env");JSONObject variables=config.optJSONObject("env");if(variables!=null)for(Iterator<String> keys=variables.keys();keys.hasNext();){String key=keys.next();command.append(' ').append(quoteShell(key+"="+variables.getString(key)));}command.append(' ').append(quoteShell(config.getString("command")));JSONArray arguments=config.optJSONArray("args");if(arguments!=null)for(int i=0;i<arguments.length();i++)command.append(' ').append(quoteShell(arguments.getString(i)));
-        List<String> args=argv(project,"",false,command.toString());String[] env=environment().entrySet().stream().map(e->e.getKey()+"="+e.getValue()).toArray(String[]::new);int[] child=NativePty.spawnStdio(args.get(0),files.project(project).getPath(),args.toArray(new String[0]),env);
+        files.project(project);
+        boolean isolated = useIsolatedImage();
+        if (isolated) ensure(project);
+        StringBuilder command = new StringBuilder();
+        JSONObject variables = config.optJSONObject("env");
+        if (isolated) {
+            command.append("exec env");
+            if (variables != null) {
+                for (Iterator<String> keys = variables.keys(); keys.hasNext();) {
+                    String key = keys.next();
+                    command.append(' ').append(quoteShell(key + "=" + variables.getString(key)));
+                }
+            }
+        } else {
+            if (variables != null) {
+                for (Iterator<String> keys = variables.keys(); keys.hasNext();) {
+                    String key = keys.next();
+                    if (key.matches("[A-Za-z_][A-Za-z0-9_]*")) {
+                        command.append(key).append('=').append(quoteShell(variables.getString(key))).append(' ');
+                    }
+                }
+            }
+            command.append("exec");
+        }
+        command.append(' ').append(quoteShell(config.getString("command")));
+        JSONArray arguments = config.optJSONArray("args");
+        if (arguments != null) {
+            for (int i = 0; i < arguments.length(); i++) {
+                command.append(' ').append(quoteShell(arguments.getString(i)));
+            }
+        }
+        List<String> args = argv(project, "", false, command.toString());
+        String[] env = environment().entrySet().stream().map(e -> e.getKey() + "=" + e.getValue()).toArray(String[]::new);
+        int[] child = NativePty.spawnStdio(args.get(0), files.project(project).getPath(), args.toArray(new String[0]), env);
         InputStream stdout=new ParcelFileDescriptor.AutoCloseInputStream(ParcelFileDescriptor.adoptFd(child[1])),stderr=new ParcelFileDescriptor.AutoCloseInputStream(ParcelFileDescriptor.adoptFd(child[2]));OutputStream stdin=new ParcelFileDescriptor.AutoCloseOutputStream(ParcelFileDescriptor.adoptFd(child[3]));
         return new ExtensionHub.Child(){volatile boolean exited;public InputStream stdout(){return stdout;}public InputStream stderr(){return stderr;}public OutputStream stdin(){return stdin;}public int await(){int code=JNI.waitFor(child[0]);exited=true;return code;}public void stop(){if(!exited){try{Os.kill(child[0],OsConstants.SIGQUIT);}catch(Exception ignored){}processCleanup.schedule(()->{try{if(!exited){Os.kill(-child[0],OsConstants.SIGKILL);Os.kill(child[0],OsConstants.SIGKILL);}}catch(Exception ignored){}},250,TimeUnit.MILLISECONDS);}try{stdin.close();}catch(Exception ignored){}}};
     }
