@@ -1,5 +1,6 @@
 import { svgIcon } from './icons.js';
 import { CURRENT_APP_VERSION, CURRENT_VERSION_CODE, getHubUrl, setHubUrl, getCachedHubData, clearDismissedAnnouncements } from '../hub.js';
+import { loadPrefs, savePrefs, PROMPT_PRESETS, TOAST_STYLES } from '../preferences.js';
 import { parseMcpInput } from '../extension-input.js';
 
 const PRESETS = [
@@ -141,6 +142,12 @@ export function createSettingsView(container, {
             <button type="button" class="s-menu-item" data-snav="system">
               <span class="s-menu-ic">${svgIcon('shield', 'ic')}</span>
               <span class="s-menu-title">系统权限与数据</span>
+              <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
+            </button>
+            <button type="button" class="s-menu-item" data-snav="proxy">
+              <span class="s-menu-ic">${svgIcon('globe', 'ic')}</span>
+              <span class="s-menu-title">代理与分流 (S5)</span>
+              <span class="s-menu-val" id="s-home-proxy-val">直连</span>
               <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
             </button>
             <button type="button" class="s-menu-item" data-snav="hub">
@@ -588,6 +595,17 @@ export function createSettingsView(container, {
               <button type="button" class="micro-switch" id="s-fullscreen-sw" role="switch" aria-checked="false"></button>
             </div>
           </div>
+
+          <div class="s-sec-title">Toast 提示质感与动效</div>
+          <div class="s-group s-form-card">
+            <div class="s-toast-grid" id="s-toast-style-grid">
+              ${TOAST_STYLES.map((t) => `
+                <button type="button" class="s-toast-option" data-toast-style="${t.id}">
+                  <span class="s-toast-opt-title">${esc(t.label)}</span>
+                  <span class="s-toast-opt-desc">${esc(t.desc)}</span>
+                </button>`).join('')}
+            </div>
+          </div>
         </div>
 
         <!-- LEVEL 2: SUB-PAGE 7 — 系统权限与数据 -->
@@ -681,6 +699,51 @@ export function createSettingsView(container, {
         <!-- LEVEL 2: SUB-PAGE 9 — Agent 与记忆 -->
         <div class="s-view" data-sview="memory">
           ${subHead('Agent 与记忆')}
+          <div class="s-sec-title">执行安全与项目上下文</div>
+          <div class="s-group">
+            <div class="s-row">
+              <span class="s-row-ic">${svgIcon('shield', 'ic sm')}</span>
+              <div class="s-row-info">
+                <div class="s-row-title">命令执行审核模式</div>
+                <div class="s-row-sub">审核模式将在高危命令或 Shizuku 操作前弹窗确认</div>
+              </div>
+              <div class="s-seg" id="s-approval-seg">
+                <button type="button" data-val="confirm">审核</button>
+                <button type="button" data-val="auto">免审</button>
+              </div>
+            </div>
+            <div class="s-row">
+              <span class="s-row-ic">${svgIcon('folder', 'ic sm')}</span>
+              <div class="s-row-info">
+                <div class="s-row-title">自动加载项目 INKVOY.md</div>
+                <div class="s-row-sub">对话时自动读取项目根目录 INKVOY.md / .inkvoy.md</div>
+              </div>
+              <button type="button" class="micro-switch on" id="s-guide-sw" role="switch" aria-checked="true"></button>
+            </div>
+          </div>
+
+          <div class="s-sec-title">AI 角色模式预设</div>
+          <div class="s-group s-form-card">
+            <div class="s-preset-grid" id="s-preset-grid">
+              ${PROMPT_PRESETS.map((pr) => `
+                <button type="button" class="s-preset-chip" data-preset="${pr.id}">
+                  <strong>${esc(pr.label)}</strong>
+                  <span>${esc(pr.desc)}</span>
+                </button>`).join('')}
+            </div>
+          </div>
+
+          <div class="s-sec-title">全局附加系统提示词</div>
+          <div class="s-group s-form-card">
+            <div class="s-field">
+              <textarea id="s-custom-sys-prompt" class="s-textarea" rows="3" placeholder="例如：优先用中文简洁回答，所有 Shell 命令输出为单行…"></textarea>
+              <div style="display:flex;gap:8px;margin-top:8px">
+                <button type="button" class="s-pill primary" id="s-custom-sys-save">保存附加提示词</button>
+                <button type="button" class="s-pill" id="s-custom-sys-clear">清空</button>
+              </div>
+            </div>
+          </div>
+
           <div class="s-sec-title">自定义 Agent 指令</div>
           <div class="s-group s-form-card">
             <div class="s-field">
@@ -760,6 +823,73 @@ export function createSettingsView(container, {
           </div>
         </div>
 
+        <!-- LEVEL 2: SUB-PAGE 11B — 代理与分流 (SOCKS5 / HTTP) -->
+        <div class="s-view" data-sview="proxy">
+          ${subHead('代理与分流')}
+          <div class="s-sec-title">代理协议</div>
+          <div class="s-group">
+            <div class="s-row">
+              <span class="s-row-ic">${svgIcon('globe', 'ic sm')}</span>
+              <div class="s-row-info">
+                <div class="s-row-title">代理模式</div>
+                <div class="s-row-sub" id="s-proxy-status-sub">默认直连，支持 SOCKS5 (S5) 与 HTTP 代理</div>
+              </div>
+              <div class="s-seg" id="s-proxy-mode-seg">
+                <button type="button" class="active" data-val="system">直连</button>
+                <button type="button" data-val="socks5">S5</button>
+                <button type="button" data-val="http_proxy">HTTP</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="s-sec-title">服务器信息</div>
+          <div class="s-group s-form-card" id="s-proxy-fields">
+            <div class="s-field">
+              <label class="s-label" for="s-proxy-host">代理主机（IP 或域名）</label>
+              <input id="s-proxy-host" class="s-input" placeholder="例如 127.0.0.1 或局域网代理 IP">
+            </div>
+            <div class="s-field">
+              <label class="s-label" for="s-proxy-port">端口</label>
+              <input id="s-proxy-port" class="s-input" type="number" inputmode="numeric" placeholder="例如 1080 / 10808 / 7890">
+            </div>
+            <div class="s-field" id="s-proxy-auth-wrap">
+              <label class="s-label" for="s-proxy-user">用户名 / 密码（可选，无认证留空）</label>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+                <input id="s-proxy-user" class="s-input" placeholder="用户名（选填）" autocomplete="off">
+                <input id="s-proxy-pass" class="s-input" type="password" placeholder="密码（选填）" autocomplete="off">
+              </div>
+            </div>
+          </div>
+
+          <div class="s-sec-title">智能分流规则</div>
+          <div class="s-group">
+            <div class="s-row">
+              <span class="s-row-ic">${svgIcon('spark', 'ic sm')}</span>
+              <div class="s-row-info">
+                <div class="s-row-title">AI 请求走原生直连</div>
+                <div class="s-row-sub">AI 接口与 DeepSeek 网页直连大陆网络，避免请求超时</div>
+              </div>
+              <button type="button" class="micro-switch on" id="s-proxy-aidirect-sw" role="switch" aria-checked="true"></button>
+            </div>
+            <div class="s-row">
+              <span class="s-row-ic">${svgIcon('terminal', 'ic sm')}</span>
+              <div class="s-row-info">
+                <div class="s-row-title">内置浏览器与终端走代理</div>
+                <div class="s-row-sub">虚拟桌面浏览器及终端 git / npm / curl 走所选代理线路</div>
+              </div>
+              <button type="button" class="micro-switch on" id="s-proxy-browser-sw" role="switch" aria-checked="true"></button>
+            </div>
+          </div>
+
+          <div class="s-group s-form-card">
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" class="s-pill primary" id="s-proxy-save">保存并生效</button>
+              <button type="button" class="s-pill" id="s-proxy-test">测试连通性</button>
+            </div>
+            <div id="s-proxy-diag" class="s-row-sub" style="margin-top:8px;line-height:1.5"></div>
+          </div>
+        </div>
+
         <!-- LEVEL 2: SUB-PAGE 12 — 官网与公告 -->
         <div class="s-view" data-sview="hub">
           ${subHead('官网与公告')}
@@ -810,8 +940,17 @@ export function createSettingsView(container, {
 
   function openView(viewId) {
     const target = VIEW_ALIASES[viewId] || viewId || 'home';
+    const isPop = target === 'home' && activeView && activeView !== 'home';
     activeView = target;
-    qa('.s-view').forEach(v => v.classList.toggle('active', v.dataset.sview === target));
+    qa('.s-view').forEach(v => {
+      const isActive = v.dataset.sview === target;
+      v.classList.remove('is-push-in', 'is-pop-in');
+      v.classList.toggle('active', isActive);
+      if (isActive) {
+        void v.offsetWidth;
+        v.classList.add(isPop ? 'is-pop-in' : 'is-push-in');
+      }
+    });
     const body = q('.s-body');
     if (body) body.scrollTop = 0;
     if (target === 'models') void refreshAccounts();
@@ -829,6 +968,7 @@ export function createSettingsView(container, {
     }
     if (target === 'display') syncThemeSeg();
     if (target === 'hub') renderHubView(getCachedHubData());
+    if (target === 'proxy') void refreshProxyConfig();
   }
 
   qa('[data-snav]').forEach(btn => btn.addEventListener('click', () => openView(btn.dataset.snav)));
@@ -1852,15 +1992,21 @@ export function createSettingsView(container, {
       if (!anns.length) {
         listEl.innerHTML = `<div class="s-empty-hint">${data && !data.ok ? '暂未连接到官网，请检查服务器地址或网络' : '暂无官网公告'}</div>`;
       } else {
-        listEl.innerHTML = anns.map(a => `
-          <div class="s-ext-card">
-            <div class="s-ext-head">
-              <span class="s-ext-pill ${a.pinned ? 'ok' : ''}">${esc(a.tag || '公告')}</span>
-              <strong class="s-ext-name">${esc(a.title || '未命名公告')}</strong>
-              <span class="s-mem-date">${esc(a.date || '')}</span>
-            </div>
-            <div class="s-mem-text">${esc(a.content || '')}</div>
-          </div>`).join('');
+        listEl.innerHTML = anns.map(a => {
+          const lines = String(a.content || '').split(/\n+/).map(x => x.trim()).filter(Boolean);
+          const body = lines.length > 1
+            ? `<ul class="s-ann-bullets">${lines.map(ln => `<li>${esc(ln.replace(/^\d+[\.、]\s*/, ''))}</li>`).join('')}</ul>`
+            : `<p class="s-ann-para">${esc(a.content || '')}</p>`;
+          return `
+            <article class="s-hub-ann-card">
+              <div class="s-hub-ann-top">
+                <span class="s-hub-ann-tag ${a.pinned ? 'is-pin' : ''}">${esc(a.tag || '公告')}</span>
+                <span class="s-hub-ann-date">${esc(a.date || '')}</span>
+              </div>
+              <h4 class="s-hub-ann-title">${esc(a.title || '未命名公告')}</h4>
+              <div class="s-hub-ann-body">${body}</div>
+            </article>`;
+        }).join('');
       }
     }
   }
@@ -1889,6 +2035,154 @@ export function createSettingsView(container, {
     toast('已恢复所有公告提示');
   });
   window.addEventListener('inkvoy-hub-updated', (e) => renderHubView(e.detail));
+
+  // === v1.2.2 Preferences Sync (Toast Style, Approval Mode, Presets, Custom Prompt, INKVOY.md) ===
+  function renderV122Prefs() {
+    const prefs = loadPrefs();
+    qa('#s-toast-style-grid .s-toast-option').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.toastStyle === prefs.toastStyle);
+    });
+    qa('#s-approval-seg button').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.val === prefs.commandApprovalMode);
+    });
+    const gSw = q('#s-guide-sw');
+    if (gSw) {
+      gSw.classList.toggle('on', !!prefs.autoLoadProjectGuide);
+      gSw.setAttribute('aria-checked', String(!!prefs.autoLoadProjectGuide));
+    }
+    qa('#s-preset-grid .s-preset-chip').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.preset === prefs.promptPreset);
+    });
+    const sysTa = q('#s-custom-sys-prompt');
+    if (sysTa && document.activeElement !== sysTa) {
+      sysTa.value = prefs.customPrompt || '';
+    }
+  }
+  q('#s-toast-style-grid')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('.s-toast-option[data-toast-style]');
+    if (!btn) return;
+    const style = btn.dataset.toastStyle;
+    savePrefs({ toastStyle: style });
+    renderV122Prefs();
+
+  // === v1.2.2 SOCKS5 / HTTP Proxy & Split-Routing Controls ===
+  let proxyState = { mode: 'system', host: '127.0.0.1', port: 0, username: '', password: '', aiDirect: true, browserProxy: true };
+  function syncProxyUi(cfg) {
+    if (cfg && typeof cfg === 'object') proxyState = { ...proxyState, ...cfg };
+    qa('#s-proxy-mode-seg button').forEach((b) => b.classList.toggle('active', b.dataset.val === proxyState.mode));
+    if (q('#s-proxy-host')) q('#s-proxy-host').value = proxyState.host || '127.0.0.1';
+    if (q('#s-proxy-port')) q('#s-proxy-port').value = proxyState.port > 0 ? String(proxyState.port) : '';
+    if (q('#s-proxy-user')) q('#s-proxy-user').value = proxyState.username || '';
+    if (q('#s-proxy-pass')) q('#s-proxy-pass').value = proxyState.password || '';
+    const authWrap = q('#s-proxy-auth-wrap');
+    if (authWrap) authWrap.hidden = proxyState.mode !== 'socks5';
+    const aiSw = q('#s-proxy-aidirect-sw');
+    if (aiSw) { aiSw.classList.toggle('on', !!proxyState.aiDirect); aiSw.setAttribute('aria-checked', String(!!proxyState.aiDirect)); }
+    const brSw = q('#s-proxy-browser-sw');
+    if (brSw) { brSw.classList.toggle('on', !!proxyState.browserProxy); brSw.setAttribute('aria-checked', String(!!proxyState.browserProxy)); }
+    const homeVal = q('#s-home-proxy-val');
+    if (homeVal) {
+      homeVal.textContent = proxyState.mode === 'socks5'
+        ? `S5 :${proxyState.port || ''}`
+        : proxyState.mode === 'http_proxy'
+          ? `HTTP :${proxyState.port || ''}`
+          : '直连';
+    }
+    const sub = q('#s-proxy-status-sub');
+    if (sub) {
+      if (proxyState.mode === 'system') sub.textContent = '当前为原生直连模式';
+      else sub.textContent = `${proxyState.mode === 'socks5' ? 'SOCKS5' : 'HTTP'} ${proxyState.host}:${proxyState.port} · ${proxyState.aiDirect ? 'AI 直连' : '全局代理'}`;
+    }
+  }
+  async function refreshProxyConfig() {
+    try {
+      const cfg = await native('network.status', {});
+      syncProxyUi(cfg);
+    } catch {}
+  }
+  q('#s-proxy-mode-seg')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-val]');
+    if (!btn) return;
+    proxyState.mode = btn.dataset.val;
+    syncProxyUi(proxyState);
+  });
+  q('#s-proxy-aidirect-sw')?.addEventListener('click', () => {
+    proxyState.aiDirect = !proxyState.aiDirect;
+    syncProxyUi(proxyState);
+  });
+  q('#s-proxy-browser-sw')?.addEventListener('click', () => {
+    proxyState.browserProxy = !proxyState.browserProxy;
+    syncProxyUi(proxyState);
+  });
+  q('#s-proxy-save')?.addEventListener('click', async () => {
+    const payload = {
+      mode: proxyState.mode,
+      host: (q('#s-proxy-host')?.value || '127.0.0.1').trim(),
+      port: Number(q('#s-proxy-port')?.value || 0),
+      username: (q('#s-proxy-user')?.value || '').trim(),
+      password: q('#s-proxy-pass')?.value || '',
+      aiDirect: !!proxyState.aiDirect,
+      browserProxy: !!proxyState.browserProxy
+    };
+    try {
+      const saved = await native('network.save', payload);
+      syncProxyUi(saved);
+      toast(saved.mode === 'system' ? '已恢复原生直连' : `代理已生效（${saved.aiDirect ? 'AI 直连 · 浏览器/终端走代理' : '全局代理'}）`);
+    } catch (err) {
+      toast(err?.message || '保存代理失败');
+    }
+  });
+  q('#s-proxy-test')?.addEventListener('click', async () => {
+    const diag = q('#s-proxy-diag');
+    if (diag) diag.textContent = '正在测试代理穿透与大陆直连延迟…';
+    try {
+      const res = await native('network.test', {});
+      if (diag) diag.textContent = res?.message || '测试完成';
+      toast(res?.ok ? '代理连通性测试通过' : (res?.message || '代理连接失败'));
+    } catch (err) {
+      if (diag) diag.textContent = err?.message || '测试失败';
+      toast(err?.message || '测试失败');
+    }
+  });
+  void refreshProxyConfig();
+    const label = btn.querySelector('.s-toast-opt-title')?.textContent || style;
+    toast(`已切换 Toast 风格：${label}`, { style, type: 'success' });
+  });
+  q('#s-approval-seg')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-val]');
+    if (!btn) return;
+    const mode = btn.dataset.val;
+    savePrefs({ commandApprovalMode: mode });
+    renderV122Prefs();
+    toast(mode === 'confirm' ? '已开启高危命令审核模式' : '已切换为免审核极速模式');
+  });
+  q('#s-guide-sw')?.addEventListener('click', () => {
+    const next = !loadPrefs().autoLoadProjectGuide;
+    savePrefs({ autoLoadProjectGuide: next });
+    renderV122Prefs();
+    toast(next ? '已开启项目 INKVOY.md 自动加载' : '已关闭项目 INKVOY.md 自动加载');
+  });
+  q('#s-preset-grid')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('.s-preset-chip[data-preset]');
+    if (!btn) return;
+    const preset = btn.dataset.preset;
+    savePrefs({ promptPreset: preset });
+    renderV122Prefs();
+    const label = btn.querySelector('strong')?.textContent || preset;
+    toast(`AI 模式已切换：${label}`);
+  });
+  q('#s-custom-sys-save')?.addEventListener('click', () => {
+    const val = (q('#s-custom-sys-prompt')?.value || '').trim();
+    savePrefs({ customPrompt: val });
+    toast(val ? '全局附加系统提示词已保存' : '已清空全局附加提示词');
+  });
+  q('#s-custom-sys-clear')?.addEventListener('click', () => {
+    if (q('#s-custom-sys-prompt')) q('#s-custom-sys-prompt').value = '';
+    savePrefs({ customPrompt: '' });
+    toast('已清空全局附加提示词');
+  });
+  window.addEventListener('inkvoy-prefs-changed', renderV122Prefs);
+  renderV122Prefs();
   renderHubView(getCachedHubData());
 
   return {

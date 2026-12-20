@@ -169,6 +169,14 @@ final class HostToolchain {
         String nativeLib = context.getApplicationInfo().nativeLibraryDir;
         sb.append("INKVOY_NATIVE_LIB=").append(quoteShell(nativeLib)).append("; export INKVOY_NATIVE_LIB\n");
         sb.append("INKVOY_FILES_DIR=").append(quoteShell(context.getFilesDir().getAbsolutePath())).append("; export INKVOY_FILES_DIR\n");
+        java.util.Map<String, String> proxyEnv = NetworkSettings.getTerminalProxyEnv(context);
+        if (!proxyEnv.isEmpty()) {
+            for (java.util.Map.Entry<String, String> pe : proxyEnv.entrySet()) {
+                sb.append(pe.getKey()).append("=").append(quoteShell(pe.getValue())).append("; export ").append(pe.getKey()).append("\n");
+            }
+        } else {
+            sb.append("unset HTTP_PROXY HTTPS_PROXY http_proxy https_proxy ALL_PROXY all_proxy\n");
+        }
 
         if (toolchainDir != null) {
             String prefix = toolchainDir.getAbsolutePath();

@@ -92,6 +92,7 @@ const client = createClient({
   request:(id,body,onProgress,connection)=>connection?.source==='api'?providers.request(id,body,onProgress,connection.provider):requestWeb(id,body,onProgress),
   generateTitle:async(messages)=>{const raw=await providers.quickComplete(messages);if(raw)return raw;try{const r=await requestWeb('title-'+Date.now(),{model:'deepseek-web',conversation_id:'studio-title-'+Date.now(),messages,stream:false,web_search:false,reasoning_effort:'off',bridge_output_mode:'stable'},()=>{});return String(r?.choices?.[0]?.message?.content||'').trim();}catch{return null;}},
   cancel:id=>{if(!providers.cancel(id))engine.cancel(id,false);},serialize:encodeState,saveState:raw=>saveLocal('client', raw),
+  confirmToolExecution:(risk,session)=>window.StudioUI?.confirmHighRisk?window.StudioUI.confirmHighRisk(risk,session):Promise.resolve('once'),
   onChange:state=>state.active?renderClient(state):renderClient.flush(state),
 });
 let inspecting = false;

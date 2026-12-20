@@ -13,6 +13,7 @@ import { createFileManager } from './file-manager.js';
 import { createSettingsView } from './settings-view.js';
 import { initOceanBackground } from './ocean-bg.js';
 import { syncHub, getActiveAnnouncement, dismissAnnouncement, getCachedHubData, getHubUrl } from '../hub.js';
+import { loadPrefs, savePrefs, getSlashCommands, inferToastTone } from '../preferences.js';
 
 export function initStudio({ client, native, providers, agentTools, extensions, memory }) {
   const root = document.getElementById('app');
@@ -44,13 +45,29 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
 
   const uiAct = (action, arg = {}) => globalThis.NativeBridge?.uiAction?.(action, JSON.stringify(arg));
 
-  const toast = (msg) => {
+  let toastHideTimer = null;
+  const toast = (msg, opts = {}) => {
     const el = document.getElementById('toast');
     if (!el || !msg) return;
-    el.textContent = String(msg);
-    el.hidden = false;
+    const style = opts.style || loadPrefs().toastStyle || 'crisp-white';
+    const tone = inferToastTone(msg, opts.type);
+    const duration = Number(opts.duration) > 0 ? Number(opts.duration) : 2500;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { el.hidden = true; }, 2600);
+    clearTimeout(toastHideTimer);
+    el.className = `toast toast--${style} toast--${tone}`;
+    el.innerHTML = `<span class="toast-dot" aria-hidden="true"></span><span class="toast-msg">${escapeHtml(String(msg))}</span>`;
+    el.hidden = false;
+    el.classList.remove('is-leaving', 'is-visible');
+    void el.offsetWidth;
+    requestAnimationFrame(() => el.classList.add('is-visible'));
+    toastTimer = setTimeout(() => {
+      el.classList.remove('is-visible');
+      el.classList.add('is-leaving');
+      toastHideTimer = setTimeout(() => {
+        el.hidden = true;
+        el.classList.remove('is-leaving');
+      }, 260);
+    }, duration);
   };
 
   // Mount Spatial Underwater Sidebar Rail outside .app-shell
@@ -79,6 +96,7 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
       </div>
       <div class="topbar-title">
         <strong id="top-title">Inkvoy</strong>
+        <button type="button" class="top-token-pill" id="top-token-pill" hidden title="查看上下文与 Token 统计">0 tok</button>
       </div>
       <div class="top-right">
         <button type="button" class="icon-btn" id="btn-browser-quick" aria-label="专用浏览器">${svgIcon('globe', 'ic sm')}</button>
@@ -123,6 +141,7 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
             </div>
             <button type="button" class="tool-pop-item" id="sheet-search">${svgIcon('search', 'ic sm')}<span>联网搜索</span><span class="ctx-badge-pct" id="pop-search-tag">原生</span><span class="micro-switch"></span></button>
             <button type="button" class="tool-pop-item" id="toggle-creator">${svgIcon('spark', 'ic sm')}<span>创造模式</span><span class="ctx-badge-pct">MCP/Skill</span><span class="micro-switch"></span></button>
+            <button type="button" class="tool-pop-item" id="toggle-approval">${svgIcon('shield', 'ic sm')}<span>高危命令审核</span><span class="ctx-badge-pct" id="pop-approval-tag">审核</span><span class="micro-switch"></span></button>
             <div class="tool-pop-sep"></div>
             <button type="button" class="tool-pop-item" id="btn-attach">${svgIcon('paperclip', 'ic sm')}<span>导入文件</span></button>
             <button type="button" class="tool-pop-item" id="btn-attach-img">${svgIcon('fileImage', 'ic sm')}<span>导入图片</span></button>
@@ -131,16 +150,16 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
             <button type="button" class="tool-pop-item" id="sheet-compact">${svgIcon('refresh', 'ic sm')}<span>上下文管理</span><span class="ctx-badge-pct" id="pop-ctx-pct">0%</span></button>
             <button type="button" class="tool-pop-item" id="sheet-files">${svgIcon('folder', 'ic sm')}<span>文件管理</span></button>
             <button type="button" class="tool-pop-item" id="sheet-terminal">${svgIcon('terminal', 'ic sm')}<span>本机终端</span></button>
+            <button type="button" class="tool-pop-item" id="sheet-export-md">${svgIcon('download', 'ic sm')}<span>导出对话 Markdown</span></button>
           </div>
           <div class="at-popover" id="at-menu" role="listbox" hidden></div>
-          <form class="composer-box is-rich" id="chat-form">
+          <div class="slash-popover" id="slash-menu" role="listbox" hidden></div>
+          <form class="composer-box is-v2" id="chat-form">
             <div class="composer-chips" id="composer-chips" hidden></div>
-            <textarea class="composer-input" id="chat-input" rows="1" placeholder="发消息，输入 @ 引用文件或技能…" aria-label="输入消息"></textarea>
+            <textarea class="composer-input" id="chat-input" rows="1" placeholder="发消息（/ 指令 · @ 引用）" aria-label="输入消息"></textarea>
             <div class="composer-bar-foot">
               <div class="composer-foot-left">
                 <button type="button" class="composer-lead-btn" id="btn-tools-sheet" aria-label="工具与模式">${svgIcon('plus', 'ic sm')}</button>
-                <button type="button" class="composer-mini-btn" id="btn-at-trigger" aria-label="引用文件或技能">@</button>
-                <button type="button" class="composer-mini-btn" id="btn-quick-image" aria-label="导入图片">${svgIcon('fileImage', 'ic sm')}</button>
                 <div class="composer-mode-pills" id="composer-mode-pills"></div>
               </div>
               <button type="submit" class="send-btn" id="btn-send" aria-label="发送">${svgIcon('send', 'ic sm')}</button>
@@ -158,6 +177,13 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
           <button type="button" class="btn primary" id="btn-term-start">${svgIcon('terminal', 'ic sm')}<span>启动本机 Shell</span></button>
           <button type="button" class="btn" id="btn-term-paste">粘贴</button>
           <button type="button" class="btn" id="btn-term-clear">清屏</button>
+        </div>
+        <div class="term-quick-bar" id="term-quick-bar" aria-label="工具链快捷操作">
+          <button type="button" class="term-quick-pill" data-cmd="inkvoy_env">环境体检</button>
+          <button type="button" class="term-quick-pill" data-cmd="inkvoy_install_python">安装 Python</button>
+          <button type="button" class="term-quick-pill" data-cmd="inkvoy_clean">清理缓存</button>
+          <button type="button" class="term-quick-pill" data-cmd="inkvoy_migrate_toolchain">迁移工具链</button>
+          <button type="button" class="term-quick-pill" data-cmd="pwd && ls -la">查看目录</button>
         </div>
         <div class="term-host" id="term-host"></div>
       </section>
@@ -445,6 +471,23 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
     const isActive = Boolean(state.active && state.active === s?.id);
 
     $('top-title').textContent = (s?.messages?.length && s?.title) ? s.title : 'Inkvoy';
+    const tokPill = $('top-token-pill');
+    if (tokPill) {
+      const totalTok = Number(s?.tokenStats?.total || 0);
+      const estTok = Number(client.contextUsage?.()?.used || 0);
+      const displayTok = totalTok > 0 ? totalTok : estTok;
+      tokPill.hidden = !s?.messages?.length || displayTok <= 0;
+      if (!tokPill.hidden) {
+        tokPill.textContent = displayTok >= 1000 ? `${(displayTok / 1000).toFixed(1)}k tok` : `${displayTok} tok`;
+      }
+    }
+    const approvalBtn = $('toggle-approval');
+    if (approvalBtn) {
+      const isConfirm = loadPrefs().commandApprovalMode === 'confirm';
+      approvalBtn.classList.toggle('selected', isConfirm);
+      approvalBtn.querySelector('.micro-switch')?.classList.toggle('on', isConfirm);
+      if ($('pop-approval-tag')) $('pop-approval-tag').textContent = isConfirm ? '审核' : '免审';
+    }
 
     const sendBtn = $('btn-send');
     sendBtn.classList.toggle('is-stop', isActive);
@@ -653,6 +696,10 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
     const modal = document.createElement('div');
     modal.id = 'hub-ann-modal';
     modal.className = 'hub-modal-backdrop';
+    const lines = String(ann.content || '').split(/\n+/).map((x) => x.trim()).filter(Boolean);
+    const bodyHtml = lines.length > 1
+      ? `<ul class="hub-modal-list">${lines.map((ln) => `<li>${escapeHtml(ln.replace(/^\d+[\.、]\s*/, ''))}</li>`).join('')}</ul>`
+      : `<p class="hub-modal-p">${escapeHtml(ann.content || '')}</p>`;
     modal.innerHTML = `
       <div class="hub-modal-card" role="dialog" aria-modal="true">
         <div class="hub-modal-head">
@@ -660,11 +707,13 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
           <span class="hub-modal-date">${escapeHtml(ann.date || '')}</span>
         </div>
         <h3 class="hub-modal-title">${escapeHtml(ann.title || '公告详情')}</h3>
-        <div class="hub-modal-body">${escapeHtml(ann.content || '').replace(/\n/g, '<br>')}</div>
+        <div class="hub-modal-body">${bodyHtml}</div>
         <div class="hub-modal-actions">
-          ${ann.actionUrl ? `<button type="button" class="s-pill primary" id="hub-modal-act">${escapeHtml(ann.actionLabel || '打开链接')}</button>` : ''}
-          <button type="button" class="s-pill" id="hub-modal-never">不再提示</button>
-          <button type="button" class="s-pill" id="hub-modal-close">我知道了</button>
+          ${ann.actionUrl ? `<button type="button" class="s-pill primary hub-btn-full" id="hub-modal-act">${escapeHtml(ann.actionLabel || '打开链接')}</button>` : ''}
+          <div class="hub-modal-actions-row">
+            <button type="button" class="s-pill" id="hub-modal-never">不再提示</button>
+            <button type="button" class="s-pill" id="hub-modal-close">我知道了</button>
+          </div>
         </div>
       </div>`;
     document.body.appendChild(modal);
@@ -1162,9 +1211,155 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
     if (res) toast('已接管并停止 AI 操作');
   });
 
+  // === v1.2.2 High-Risk Command Approval Modal ===
+  function confirmHighRisk(risk) {
+    return new Promise((resolve) => {
+      const old = document.getElementById('risk-confirm-modal');
+      if (old) old.remove();
+      const modal = document.createElement('div');
+      modal.id = 'risk-confirm-modal';
+      modal.className = 'hub-modal-backdrop';
+      modal.innerHTML = `
+        <div class="hub-modal-card risk-modal-card" role="dialog" aria-modal="true" aria-label="高危命令审核">
+          <div class="hub-modal-head">
+            <span class="hub-ann-badge risk-badge">高危命令审核</span>
+            <span class="hub-modal-date">${escapeHtml(risk?.toolName === 'shizuku_shell' ? 'Shizuku 特权' : '本机终端')}</span>
+          </div>
+          <h3 class="hub-modal-title">${escapeHtml(risk?.reason || '检测到潜在高危系统操作')}</h3>
+          <pre class="risk-cmd-box">${escapeHtml(risk?.command || '')}</pre>
+          <div class="hub-modal-actions">
+            <button type="button" class="s-pill" id="risk-deny">拒绝</button>
+            <button type="button" class="s-pill" id="risk-session">本会话免审</button>
+            <button type="button" class="s-pill primary" id="risk-once">允许一次</button>
+          </div>
+        </div>`;
+      document.body.appendChild(modal);
+      const finish = (choice) => { modal.remove(); resolve(choice); };
+      modal.querySelector('#risk-deny')?.addEventListener('click', () => finish('deny'));
+      modal.querySelector('#risk-session')?.addEventListener('click', () => { toast('本会话已切换为免审核执行'); finish('session'); });
+      modal.querySelector('#risk-once')?.addEventListener('click', () => finish('once'));
+      modal.addEventListener('click', (e) => { if (e.target === modal) finish('deny'); });
+    });
+  }
+
+  // === v1.2.2 Token Pill -> Context Sheet ===
+  $('top-token-pill')?.addEventListener('click', () => {
+    $('sheet-compact')?.click();
+  });
+
+  // === v1.2.2 Command Approval Mode Quick Toggle ===
+  $('toggle-approval')?.addEventListener('click', () => {
+    const cur = loadPrefs().commandApprovalMode;
+    const next = cur === 'confirm' ? 'auto' : 'confirm';
+    savePrefs({ commandApprovalMode: next });
+    render(client.snapshot());
+    toast(next === 'confirm' ? '已开启高危命令审核模式' : '已切换为免审核极速模式');
+  });
+
+  // === v1.2.2 Export Conversation to Markdown ===
+  $('sheet-export-md')?.addEventListener('click', async () => {
+    closeToolPop();
+    const s = client.current();
+    if (!s || !Array.isArray(s.messages) || !s.messages.length) {
+      toast('当前还没有可导出的对话记录');
+      return;
+    }
+    const title = s.title || 'Inkvoy 对话记录';
+    const now = new Date();
+    const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}-${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
+    const lines = [`# ${title}`, '', `> 导出时间：${now.toLocaleString()}`, ''];
+    for (const m of s.messages) {
+      if (!m || m.internal || m.role === 'tool') continue;
+      const roleLabel = m.role === 'user' ? '## 用户' : '## Inky';
+      const content = typeof m.content === 'string' ? m.content.trim() : '';
+      if (!content) continue;
+      lines.push(roleLabel, '', content, '');
+    }
+    const md = lines.join('\n');
+    let copied = false;
+    try {
+      if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(md); copied = true; }
+    } catch {}
+    const fileName = `inkvoy-chat-${stamp}.md`;
+    try {
+      await native('tool.execute', { id: 'export-' + Date.now(), project: getProject(), name: 'write_file', args: { path: fileName, content: md } });
+      toast(copied ? `已保存 ${fileName} 并复制到剪贴板` : `已保存至项目：${fileName}`);
+    } catch {
+      toast(copied ? '已复制 Markdown 到剪贴板' : '导出失败，请检查项目权限');
+    }
+  });
+
+  // === v1.2.2 Visual Terminal Toolchain Quick Bar ===
+  $('term-quick-bar')?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('.term-quick-pill[data-cmd]');
+    if (!btn) return;
+    const cmd = btn.dataset.cmd;
+    if (!cmd) return;
+    if (!termInstance || !termId) await openTerminal();
+    if (termId) {
+      void native('terminal.input', { id: termId, data: cmd + '\n' }).catch(() => {});
+      toast(`已发送命令：${btn.textContent}`);
+    }
+  });
+
+  // === v1.2.2 Slash Command Palette (/) ===
+  const slashMenu = $('slash-menu');
+  const chatInputEl = $('chat-input');
+  function closeSlashMenu() {
+    if (slashMenu) slashMenu.hidden = true;
+  }
+  function renderSlashMenu(filter = '') {
+    if (!slashMenu) return;
+    const q = String(filter || '').toLowerCase();
+    const list = getSlashCommands().filter((item) =>
+      !q || item.cmd.toLowerCase().includes(q) || item.label.toLowerCase().includes(q)
+    );
+    if (!list.length) { slashMenu.hidden = true; return; }
+    slashMenu.innerHTML = list.map((item, idx) => `
+      <button type="button" class="slash-item" data-idx="${idx}" data-cmd="${escapeHtml(item.cmd)}">
+        <span class="slash-cmd">${escapeHtml(item.cmd)}</span>
+        <span class="slash-meta">
+          <strong class="slash-label">${escapeHtml(item.label)}</strong>
+          <span class="slash-desc">${escapeHtml(item.desc)}</span>
+        </span>
+      </button>`).join('');
+    slashMenu.hidden = false;
+  }
+  $('btn-slash-trigger')?.addEventListener('click', () => {
+    if (!slashMenu) return;
+    if (!slashMenu.hidden) { closeSlashMenu(); return; }
+    renderSlashMenu('');
+    chatInputEl?.focus();
+  });
+  chatInputEl?.addEventListener('input', () => {
+    const val = chatInputEl.value || '';
+    if (val.startsWith('/') && !val.includes(' ') && !val.includes('\n')) {
+      renderSlashMenu(val);
+    } else {
+      closeSlashMenu();
+    }
+  });
+  slashMenu?.addEventListener('click', (e) => {
+    const itemBtn = e.target.closest('.slash-item[data-cmd]');
+    if (!itemBtn || !chatInputEl) return;
+    const found = getSlashCommands().find((x) => x.cmd === itemBtn.dataset.cmd);
+    if (found) {
+      chatInputEl.value = found.prompt;
+      chatInputEl.dispatchEvent(new Event('input', { bubbles: true }));
+      chatInputEl.focus();
+    }
+    closeSlashMenu();
+  });
+  document.addEventListener('click', (e) => {
+    if (slashMenu && !slashMenu.hidden && !slashMenu.contains(e.target) && e.target !== $('btn-slash-trigger') && e.target !== chatInputEl) {
+      closeSlashMenu();
+    }
+  });
+
   globalThis.BridgeDashboard = { navigate, toast, layout: () => syncNativeSurface(), render: (val) => globalThis.StudioUI?.platformState?.(val), showResult: (val) => { if (val) toast(String(val)); } };
   globalThis.StudioUI = {
     render,
+    confirmHighRisk,
     questionState: (val) => questionView?.render(val),
     providerState: () => { settingsView?.renderProviders(); render(client.snapshot()); },
     extensionState: () => { if (activePage === 'settings') settingsView?.refreshAll(); },

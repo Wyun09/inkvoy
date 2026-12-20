@@ -1,17 +1,17 @@
 {
   "appId": "inkvoy",
   "name": "Inkvoy",
-  "packageName": "io.github.deepseekbridge",
-  "version": "1.2.1",
-  "versionCode": 51,
+  "version": "1.2.2",
+  "versionCode": 53,
   "releasedAt": "2026-12-20",
-  "title": "本机运行环境与工具链修复",
-  "summary": "修复 Android 13 下 .termux 二进制无法直接执行、TLS 证书路径失效及环境变量缺失问题。",
+  "title": "系统提示词全面升级与界面动效重构",
+  "notes": "全面重写 AI 系统提示词以适配本机运行环境，新增高危命令审核模式、斜杠指令、项目 INKVOY.md 自动加载、多风格动效 Toast 与全站流畅交互动效。",
   "changelog": [
-    "修复 SELinux 禁止执行 app_data_file 的问题，终端与 STDIO MCP 自动通过 linker64 代理运行 .termux/bin 工具",
-    "移除 PATH 中不存在的 com.termux 路径，自动注入 PREFIX、WORKSPACE、TMPDIR、SSL_CERT_FILE 与 npm_config_script_shell",
-    "npm 与 npx 改为直接调用 npm-cli.js / npx-cli.js，绕过失效的 Termux shebang",
-    "内置 inkvoy_env、inkvoy_install_python、inkvoy_install_pkg、inkvoy_clean 与 inkvoy_migrate_toolchain 命令",
-    "自动补齐 libbz2.so.1.0 软链并将 MCP 的 /workspace 路径映射到真实项目目录"
+    "全面重写 AI 系统提示词与工具说明，原生适配 Android 13 本机 host-env、linker64 代理及内置工具链命令",
+    "新增 SOCKS5 (S5) / HTTP 代理与智能分流：支持 AI 请求直连大陆网络防超时，同时内置浏览器与终端走代理线路",
+    "新增高危命令审核模式（审核确认 / 免审核极速模式自由切换）、AI 角色预设、附加提示词与项目 INKVOY.md 自动加载",
+    "精简重构对话输入框为极简紧凑纯白胶囊，支持 / 快捷指令、@ 引用、顶部 Token 统计与对话导出 Markdown",
+    "全新多风格动效 Toast（纯白质感 / 毛玻璃 / 半透明轻雾 / 语义胶囊）与全站设置页、底部 Tab 栏弹簧动效",
+    "修复公告弹窗按钮溢出与长文本截断问题，统一弹窗与公告卡片对齐排版"
   ]
 }

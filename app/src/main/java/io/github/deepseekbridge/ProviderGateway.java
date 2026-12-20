@@ -74,7 +74,7 @@ final class ProviderGateway {
             Job job, URL initialUrl, boolean models, String key, byte[] body, String methodOverride, JSONObject extraHeaders) throws IOException {
         URL current = initialUrl;
         for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
-            HttpURLConnection connection = NetworkSettings.open(current);
+            HttpURLConnection connection = NetworkSettings.openForAi(current);
             job.connection = connection;
             connection.setInstanceFollowRedirects(false);
             connection.setConnectTimeout(CONNECT_TIMEOUT_MS);

@@ -64,7 +64,58 @@ public final class ComputerBrowser {
         CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
         web.setWebViewClient(new WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest request){boolean blocked=!allowedUrl(request.getUrl().toString());if(blocked&&request.isForMainFrame()){error="只允许 HTTP(S) 网页与本机预览";emit();}return blocked;}
-            @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest request){String scheme=request.getUrl().getScheme();return allowedUrl(request.getUrl().toString())||!request.isForMainFrame()&&("data".equals(scheme)||"blob".equals(scheme)||"about".equals(scheme))?null:blockedResponse();}
+            @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest request){
+                String rawUrl=request.getUrl().toString();
+                String scheme=request.getUrl().getScheme();
+                boolean ok=allowedUrl(rawUrl)||!request.isForMainFrame()&&("data".equals(scheme)||"blob".equals(scheme)||"about".equals(scheme));
+                if(!ok)return blockedResponse();
+                if("GET".equalsIgnoreCase(request.getMethod())&&NetworkSettings.shouldInterceptBrowserWithProxy(rawUrl)){
+                    try{
+                        java.net.HttpURLConnection conn=NetworkSettings.openViaProxy(new java.net.URL(rawUrl));
+                        conn.setInstanceFollowRedirects(true);
+                        conn.setConnectTimeout(12000);
+                        conn.setReadTimeout(20000);
+                        java.util.Map<String,String> reqHeaders=request.getRequestHeaders();
+                        if(reqHeaders!=null){
+                            for(java.util.Map.Entry<String,String> e:reqHeaders.entrySet()){
+                                String k=e.getKey();
+                                if(k!=null&&!k.equalsIgnoreCase("Host")&&!k.equalsIgnoreCase("Accept-Encoding")&&!k.equalsIgnoreCase("Connection")){
+                                    conn.setRequestProperty(k,e.getValue());
+                                }
+                            }
+                        }
+                        String cookie=CookieManager.getInstance().getCookie(rawUrl);
+                        if(cookie!=null&&!cookie.isEmpty())conn.setRequestProperty("Cookie",cookie);
+                        int code=conn.getResponseCode();
+                        String ct=conn.getContentType();
+                        String mime="text/html",enc="UTF-8";
+                        if(ct!=null){
+                            String[] parts=ct.split(";");
+                            if(parts.length>0&&!parts[0].trim().isEmpty())mime=parts[0].trim();
+                            for(int i=1;i<parts.length;i++){
+                                String part=parts[i].trim();
+                                if(part.toLowerCase(java.util.Locale.ROOT).startsWith("charset="))enc=part.substring(8).trim();
+                            }
+                        }
+                        java.util.Map<String,String> respHeaders=new java.util.HashMap<>();
+                        for(java.util.Map.Entry<String,java.util.List<String>> h:conn.getHeaderFields().entrySet()){
+                            if(h.getKey()==null||h.getValue()==null||h.getValue().isEmpty())continue;
+                            if("Set-Cookie".equalsIgnoreCase(h.getKey())){
+                                for(String sc:h.getValue())CookieManager.getInstance().setCookie(rawUrl,sc);
+                                continue;
+                            }
+                            if("Content-Encoding".equalsIgnoreCase(h.getKey())||"Transfer-Encoding".equalsIgnoreCase(h.getKey()))continue;
+                            respHeaders.put(h.getKey(),h.getValue().get(0));
+                        }
+                        java.io.InputStream body=code>=400?conn.getErrorStream():conn.getInputStream();
+                        if(body==null)body=new java.io.ByteArrayInputStream(new byte[0]);
+                        String reason=conn.getResponseMessage();
+                        if(reason==null||reason.isEmpty())reason="OK";
+                        return new WebResourceResponse(mime,enc,code,reason,respHeaders,body);
+                    }catch(Exception ignored){return null;}
+                }
+                return null;
+            }
             @Override public void onPageStarted(WebView view,String url,Bitmap icon){view.setVisibility(View.VISIBLE);surface.setBackgroundColor(Color.WHITE);generation++;observation="";navigationPending=true;baseScale=0;loading=true;progress=0;error="";emit();}
             @Override public void onPageCommitVisible(WebView view,String url){if(Objects.equals(url,view.getUrl())){navigationPending=false;desktopViewport();emit();}}
             @Override public void onPageFinished(WebView view,String url){if(!Objects.equals(url,view.getUrl()))return;loading=false;navigationPending=false;progress=100;observation="";if(baseScale<=0)baseScale=view.getScale();showPointer();CookieManager.getInstance().flush();emit();}
