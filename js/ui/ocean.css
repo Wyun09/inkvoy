@@ -2927,3 +2927,221 @@ html, body {
   padding: 0 18px !important;
   height: 34px !important;
 }
+
+/* === V1.0.6 BRAND-LOGO LIVE MOTION, TIDAL STREAM & FLAGSHIP LAYOUT === */
+
+/* 1. Animated Brand Geometric Loop Mark (Claude-style calm brand life while working) */
+@keyframes brandFlow {
+  0% { stroke-dashoffset: 68; }
+  100% { stroke-dashoffset: 0; }
+}
+@keyframes brandBreath {
+  0%, 100% { transform: scale(0.94); opacity: 0.78; }
+  50% { transform: scale(1.06); opacity: 1; }
+}
+.brand-act-mark {
+  width: 16px;
+  height: 16px;
+  color: var(--ink-muted);
+  flex-shrink: 0;
+  display: inline-block;
+}
+.brand-act-mark.is-live {
+  color: var(--ink);
+  animation: brandBreath 2.2s ease-in-out infinite;
+}
+.brand-act-mark.is-live .brand-loop-base {
+  opacity: 0.22;
+}
+.brand-act-mark.is-live .brand-loop-flow {
+  stroke-dasharray: 22 46;
+  animation: brandFlow 1.5s linear infinite;
+}
+
+/* 2. Unmistakable Luminous Silk Shimmer (works reliably in Android WebView) */
+.is-shimmer {
+  display: inline-block !important;
+  background-image: linear-gradient(
+    100deg,
+    rgba(102, 102, 96, 0.52) 0%,
+    rgba(102, 102, 96, 0.52) 34%,
+    #111214 50%,
+    rgba(102, 102, 96, 0.52) 66%,
+    rgba(102, 102, 96, 0.52) 100%
+  ) !important;
+  background-size: 230% 100% !important;
+  background-clip: text !important;
+  -webkit-background-clip: text !important;
+  color: transparent !important;
+  -webkit-text-fill-color: transparent !important;
+  animation: inkShimmer 1.65s linear infinite !important;
+}
+[data-theme="dark"] .is-shimmer {
+  background-image: linear-gradient(
+    100deg,
+    rgba(142, 146, 155, 0.48) 0%,
+    rgba(142, 146, 155, 0.48) 34%,
+    #FFFFFF 50%,
+    rgba(142, 146, 155, 0.48) 66%,
+    rgba(142, 146, 155, 0.48) 100%
+  ) !important;
+}
+
+/* 3. Whisper-quiet Borderless Tool Activity & Compact Group (zero bulky stacked white boxes!) */
+.tool-activity {
+  gap: 2px !important;
+  margin-bottom: 10px !important;
+  padding-left: 2px;
+}
+.tool-activity.is-grouped {
+  margin: 4px 0 6px 6px !important;
+  padding-left: 10px;
+  border-left: 1.5px solid var(--border-strong);
+}
+.ta-item {
+  border: none !important;
+  background: transparent !important;
+  border-radius: 8px !important;
+}
+.ta-head {
+  padding: 5px 6px !important;
+  font-size: 13px !important;
+  gap: 7px !important;
+  color: var(--ink-muted) !important;
+  border-radius: 8px;
+  transition: background 140ms ease;
+}
+.ta-head:active {
+  background: var(--surface-2) !important;
+}
+.ta-label {
+  color: var(--ink-muted) !important;
+  font-weight: 500 !important;
+}
+.ta-item.is-live .ta-label {
+  color: var(--ink) !important;
+}
+.ta-detail {
+  margin: 4px 0 6px 22px;
+  border-radius: 9px;
+  border: 1px solid var(--border) !important;
+}
+.tool-group-quiet {
+  margin-bottom: 8px;
+}
+.tg-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 2px;
+  background: transparent;
+  border: none;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+.tool-group-quiet.is-open > .tg-head .think-chev {
+  transform: rotate(90deg);
+}
+.tool-group-quiet.is-open > .think-collapse {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+/* 4. Official AI App Reading Comfort: airy margins, softer borderless user bubble, centered scroll button, slimmer dock */
+.chat-thread {
+  padding: 16px 20px 64px !important;
+  gap: 22px !important;
+}
+.topbar .top-right .icon-btn {
+  opacity: 0.72;
+}
+.user-bubble {
+  background: #EFECE6 !important;
+  border: none !important;
+  border-radius: 20px 20px 6px 20px !important;
+  padding: 11px 16px !important;
+  font-size: 15px !important;
+  line-height: 1.58 !important;
+}
+[data-theme="dark"] .user-bubble {
+  background: #202328 !important;
+  border: none !important;
+}
+.assistant-prose {
+  font-size: 15.5px !important;
+  line-height: 1.78 !important;
+  letter-spacing: 0.004em;
+}
+.assistant-prose p {
+  margin: 0 0 14px !important;
+}
+.assistant-prose h1, .assistant-prose h2, .assistant-prose h3 {
+  margin: 20px 0 10px !important;
+  line-height: 1.38 !important;
+}
+.assistant-prose .inline-code {
+  font-size: 13px !important;
+  padding: 1px 5px !important;
+  border-radius: 5px !important;
+  background: var(--surface-2) !important;
+  border: none !important;
+}
+.stream-tail-char {
+  display: inline;
+  transition: opacity 140ms ease-out !important;
+}
+/* Center the scroll-to-bottom button cleanly above composer (ChatGPT / Claude / Gemini placement) */
+.scroll-bottom-btn {
+  left: 50% !important;
+  right: auto !important;
+  transform: translateX(-50%) !important;
+  bottom: calc(100% + 6px) !important;
+  width: 34px !important;
+  height: 34px !important;
+  border-radius: 50% !important;
+  background: var(--surface) !important;
+  border: 1px solid var(--border-strong) !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.10) !important;
+}
+.scroll-bottom-btn:active {
+  transform: translateX(-50%) scale(0.92) !important;
+}
+/* Slimmer bottom chrome so reading viewport feels noticeably calmer & taller */
+.composer-wrap {
+  padding: 6px 16px 6px !important;
+}
+.bottom-nav {
+  padding: 3px !important;
+  margin-top: 2px !important;
+  margin-bottom: calc(max(var(--safe-bottom, 0px), env(safe-area-inset-bottom, 0px)) + 8px) !important;
+}
+.bottom-nav button {
+  height: 32px !important;
+  font-size: 12.5px !important;
+}
+
+.assistant-prose ul, .assistant-prose ol {
+  margin: 8px 0 14px !important;
+  padding-left: 20px !important;
+}
+.assistant-prose li {
+  margin-bottom: 6px;
+  line-height: 1.72;
+}
+.assistant-prose li::marker {
+  color: var(--ink-muted);
+}
+.assistant-prose blockquote {
+  margin: 14px 0 !important;
+  padding: 2px 0 2px 14px !important;
+  background: transparent !important;
+  border-radius: 0 !important;
+  border-left: 2px solid var(--border-strong) !important;
+  color: var(--ink-muted) !important;
+}
+.md-divider {
+  margin: 18px 0 !important;
+  opacity: 0.7;
+}
