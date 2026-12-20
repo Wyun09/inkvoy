@@ -1,7 +1,7 @@
 // Inkvoy Official Website Hub — Live Announcements & Direct APK Update Sync
 
-export const CURRENT_APP_VERSION = '1.1.7';
-export const CURRENT_VERSION_CODE = 47;
+export const CURRENT_APP_VERSION = '1.1.8';
+export const CURRENT_VERSION_CODE = 48;
 export const DEFAULT_HUB_URL = 'http://59.110.5.166';
 
 const KEY_URL = 'inkvoy.hub.url';
@@ -62,9 +62,24 @@ function saveCachedHubData(data) {
   try { localStorage.setItem(KEY_CACHE, JSON.stringify(data)); } catch {}
 }
 
-async function fetchJsonWithTimeout(url, ms = 6500) {
+async function fetchJsonSmart(url, nativeFetch) {
+  // Prefer native Java HttpURLConnection bridge (zero CORS & zero Mixed-Content blocks in WebView)
+  if (typeof nativeFetch === 'function') {
+    try {
+      const r = await nativeFetch(url);
+      if (r && r.ok && typeof r.body === 'string') {
+        return JSON.parse(r.body);
+      }
+      if (r && r.status) {
+        throw new Error(`HTTP ${r.status}`);
+      }
+    } catch (nativeErr) {
+      // Fall through to browser fetch only if native operation is unavailable
+      if (nativeErr && /HTTP \d+/.test(String(nativeErr.message || ''))) throw nativeErr;
+    }
+  }
   const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-  const timer = ctrl ? setTimeout(() => ctrl.abort(), ms) : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), 7000) : null;
   try {
     const res = await fetch(url, {
       method: 'GET',
@@ -95,7 +110,7 @@ export function getActiveAnnouncement(announcements) {
   return candidates[0];
 }
 
-export async function syncHub({ url } = {}) {
+export async function syncHub({ url, nativeFetch } = {}) {
   const baseUrl = url ? setHubUrl(url) : getHubUrl();
   const stamp = Date.now();
   const result = {
@@ -110,8 +125,8 @@ export async function syncHub({ url } = {}) {
 
   try {
     const [annRes, verRes] = await Promise.allSettled([
-      fetchJsonWithTimeout(`${baseUrl}/api/announcement.json?t=${stamp}`),
-      fetchJsonWithTimeout(`${baseUrl}/api/version.json?t=${stamp}`),
+      fetchJsonSmart(`${baseUrl}/api/announcement.json?t=${stamp}`, nativeFetch),
+      fetchJsonSmart(`${baseUrl}/api/version.json?t=${stamp}`, nativeFetch),
     ]);
 
     let anySuccess = false;

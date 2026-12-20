@@ -663,12 +663,18 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
         <div class="hub-modal-body">${escapeHtml(ann.content || '').replace(/\n/g, '<br>')}</div>
         <div class="hub-modal-actions">
           ${ann.actionUrl ? `<button type="button" class="s-pill primary" id="hub-modal-act">${escapeHtml(ann.actionLabel || '打开链接')}</button>` : ''}
+          <button type="button" class="s-pill" id="hub-modal-never">不再提示</button>
           <button type="button" class="s-pill" id="hub-modal-close">我知道了</button>
         </div>
       </div>`;
     document.body.appendChild(modal);
     modal.addEventListener('click', (e) => { if (e.target === modal) modal.remove(); });
     modal.querySelector('#hub-modal-close')?.addEventListener('click', () => modal.remove());
+    modal.querySelector('#hub-modal-never')?.addEventListener('click', () => {
+      if (ann.id) dismissAnnouncement(ann.id);
+      if ($('hub-ann-bar')) $('hub-ann-bar').hidden = true;
+      modal.remove();
+    });
     modal.querySelector('#hub-modal-act')?.addEventListener('click', () => {
       if (ann.actionUrl) uiAction('open-url', { url: ann.actionUrl });
       modal.remove();
@@ -681,15 +687,22 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
     $('hub-ann-bar').hidden = true;
   });
 
-  window.inkvoyHubSync = async (opts) => {
-    const res = await syncHub(opts);
-    renderHubBanner(res.ok ? res : getCachedHubData());
+  let hubAutoPoppedId = '';
+  const nativeHubFetch = (url) => native('hub.fetch', { url });
+  window.inkvoyHubSync = async (opts = {}) => {
+    const res = await syncHub({ ...opts, nativeFetch: nativeHubFetch });
+    const effective = res.ok ? res : getCachedHubData();
+    renderHubBanner(effective);
+    if (opts.autoPopup && currentHubAnnouncement && currentHubAnnouncement.id !== hubAutoPoppedId) {
+      hubAutoPoppedId = currentHubAnnouncement.id;
+      showHubAnnouncementDetail(currentHubAnnouncement);
+    }
     window.dispatchEvent(new CustomEvent('inkvoy-hub-updated', { detail: res }));
     return res;
   };
   const cachedHub = getCachedHubData();
   if (cachedHub) renderHubBanner(cachedHub);
-  setTimeout(() => { void window.inkvoyHubSync(); }, 1500);
+  setTimeout(() => { void window.inkvoyHubSync({ autoPopup: true }); }, 900);
   $('shell-dismiss').addEventListener('click', () => { document.body.classList.remove('sidebar-open'); syncNativeSurface(); });
   $('btn-drawer-new').addEventListener('click', () => { client.create(); document.body.classList.remove('sidebar-open'); navigate('chat'); });
   $('btn-new-chat').addEventListener('click', () => { client.create(); navigate('chat'); });

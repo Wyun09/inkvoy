@@ -70,6 +70,7 @@ public final class StudioRuntime {
         if(operation.equals("shizuku.status"))return shizukuStatus();
         if(operation.equals("shizuku.exec"))return shizukuExec(a.getString("command"));
         if(operation.equals("lsp.status"))return lspStatus();
+        if(operation.equals("hub.fetch"))return hubFetch(a.getString("url"));
         if(operation.startsWith("account."))return accounts().handle(operation,a);
         if(operation.equals("extension.import"))return extensions().importServers(a.getJSONArray("servers"));
         if(operation.startsWith("extension.")||operation.startsWith("plugin."))return extensions().handle(operation,a);
@@ -392,4 +393,37 @@ public final class StudioRuntime {
         return new JSONObject().put("servers", list).put("readyCount", readyCount).put("total", servers.length);
     }
 
+
+    private JSONObject hubFetch(String rawUrl) throws Exception {
+        String target = rawUrl == null ? "" : rawUrl.trim();
+        if (!target.startsWith("http://") && !target.startsWith("https://")) {
+            throw new IOException("仅支持 http/https 地址");
+        }
+        java.net.HttpURLConnection conn = (java.net.HttpURLConnection) new java.net.URL(target).openConnection();
+        conn.setInstanceFollowRedirects(true);
+        conn.setConnectTimeout(7000);
+        conn.setReadTimeout(7000);
+        conn.setRequestMethod("GET");
+        conn.setRequestProperty("Accept", "application/json, text/plain, */*");
+        conn.setRequestProperty("Cache-Control", "no-cache");
+        conn.setRequestProperty("User-Agent", "Inkvoy-Android/1.1.8");
+        int code = conn.getResponseCode();
+        InputStream stream = (code >= 200 && code < 400) ? conn.getInputStream() : conn.getErrorStream();
+        StringBuilder sb = new StringBuilder();
+        if (stream != null) {
+            try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.InputStreamReader(stream, java.nio.charset.StandardCharsets.UTF_8))) {
+                char[] buf = new char[4096];
+                int n;
+                while ((n = br.read(buf)) > 0 && sb.length() < 524288) {
+                    sb.append(buf, 0, n);
+                }
+            }
+        }
+        conn.disconnect();
+        JSONObject res = new JSONObject();
+        res.put("ok", code >= 200 && code < 300);
+        res.put("status", code);
+        res.put("body", sb.toString());
+        return res;
+    }
 }
