@@ -52,6 +52,7 @@ export function createSettingsView(container, {
         <div class="s-pane active" data-spane="connect">
           <div class="s-group">
             <div class="s-row">
+              <span class="s-row-ic">${svgIcon('globe', 'ic sm')}</span>
               <div class="s-row-info">
                 <div class="s-row-title">DeepSeek 网页版</div>
                 <div class="s-row-sub" id="s-ds-status">通过内置专用浏览器登录</div>
@@ -62,6 +63,7 @@ export function createSettingsView(container, {
               </div>
             </div>
             <div class="s-row">
+              <span class="s-row-ic">${svgIcon('layers', 'ic sm')}</span>
               <div class="s-row-info">
                 <div class="s-row-title">当前通道</div>
                 <div class="s-row-sub" id="s-current-model">DeepSeek 网页通道</div>
@@ -76,6 +78,7 @@ export function createSettingsView(container, {
 
           <details class="s-acc">
             <summary class="s-acc-head">
+              <span class="s-row-ic">${svgIcon('plus', 'ic sm')}</span>
               <div class="s-row-info">
                 <div class="s-row-title">添加自定义 API</div>
                 <div class="s-row-sub">OpenAI / Anthropic / DeepSeek / Ollama</div>
@@ -120,6 +123,7 @@ export function createSettingsView(container, {
 
           <details class="s-acc" id="s-acc-chatgpt">
             <summary class="s-acc-head">
+              <span class="s-row-ic">${svgIcon('user', 'ic sm')}</span>
               <div class="s-row-info">
                 <div class="s-row-title">ChatGPT 账号授权</div>
                 <div class="s-row-sub" id="s-acct-count">通过官方网页授权使用</div>
@@ -140,6 +144,7 @@ export function createSettingsView(container, {
 
           <details class="s-acc">
             <summary class="s-acc-head">
+              <span class="s-row-ic">${svgIcon('sliders', 'ic sm')}</span>
               <div class="s-row-info">
                 <div class="s-row-title">对话策略与上下文</div>
                 <div class="s-row-sub">上下文容量、搜索策略、Agent 协议</div>
@@ -176,6 +181,7 @@ export function createSettingsView(container, {
         <div class="s-pane" data-spane="gateway">
           <div class="s-group">
             <div class="s-row">
+              <span class="s-row-ic">${svgIcon('terminal', 'ic sm')}</span>
               <div class="s-row-info">
                 <div class="s-row-title" id="s-gw-title">本机接口服务</div>
                 <div class="s-row-sub" id="s-gw-sub">免 API Key 直连 · http://127.0.0.1:8787/v1</div>
@@ -188,7 +194,7 @@ export function createSettingsView(container, {
               <div class="s-metric"><span class="s-metric-val" id="s-gw-ttft">--</span><span class="s-metric-k">平均首字</span></div>
             </div>
             <div class="s-row">
-              <div class="s-row-info"><div class="s-row-title">通道检测</div></div>
+              <span class="s-row-ic">${svgIcon('check', 'ic sm')}</span><div class="s-row-info"><div class="s-row-title">通道检测</div></div>
               <div class="s-row-actions">
                 <button type="button" class="s-pill" id="s-gw-inspect">自检</button>
                 <button type="button" class="s-pill primary" id="s-gw-test">自测</button>
@@ -198,6 +204,7 @@ export function createSettingsView(container, {
 
           <details class="s-acc">
             <summary class="s-acc-head">
+              <span class="s-row-ic">${svgIcon('fileCode', 'ic sm')}</span>
               <div class="s-row-info">
                 <div class="s-row-title">外接客户端配置</div>
                 <div class="s-row-sub">点击复制地址、模型或 Claude Code 配置</div>
@@ -237,7 +244,7 @@ export function createSettingsView(container, {
               <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
             </button>
             <button type="button" class="s-row s-row-tap" id="s-open-browser">
-              <div class="s-row-info"><div class="s-row-title">DeepSeek 专用浏览器</div><div class="s-row-sub">登录或刷新网页会话</div></div>
+              <span class="s-row-ic">${svgIcon('external', 'ic sm')}</span><div class="s-row-info"><div class="s-row-title">DeepSeek 专用浏览器</div><div class="s-row-sub">登录或刷新网页会话</div></div>
               <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
             </button>
           </div>
@@ -396,7 +403,7 @@ export function createSettingsView(container, {
               </div>
             </div>
             <div class="s-row">
-              <div class="s-row-info"><div class="s-row-title">沉浸全屏</div></div>
+              <span class="s-row-ic">${svgIcon('maximize', 'ic sm')}</span><div class="s-row-info"><div class="s-row-title">沉浸全屏</div></div>
               <button type="button" class="micro-switch" id="s-fullscreen-sw" role="switch" aria-checked="false"></button>
             </div>
           </div>

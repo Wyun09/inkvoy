@@ -479,31 +479,46 @@ function renderStepToolsSummary(tools, groupKey, manualOpenState) {
   );
 }
 
-function renderArtifactsPanel(turn) {
+function renderArtifactsPanel(turn, turnKey, manualOpenState) {
   if (turn.live) return '';
   const artifacts = extractArtifacts(turn);
   if (!artifacts.length) return '';
+  const artKey = `${turnKey}:artifacts`;
+  const isOpen = manualOpenState?.has(artKey) ? manualOpenState.get(artKey) : false;
+  const totalAdd = artifacts.reduce((sum, it) => sum + (it.added || 0), 0);
+  const totalDel = artifacts.reduce((sum, it) => sum + (it.removed || 0), 0);
+  const sumAddHtml = totalAdd > 0 ? `<span class="diff-stat is-add">+${totalAdd}</span>` : '';
+  const sumDelHtml = totalDel > 0 ? `<span class="diff-stat is-del">-${totalDel}</span>` : '';
+  const sepHtml = (sumAddHtml || sumDelHtml) ? `<span class="step-tools-sep">·</span>` : '';
+
+  const rowsHtml = artifacts.map((item) => {
+    const addHtml = item.added > 0 ? `<span class="diff-stat is-add">+${item.added}</span>` : '';
+    const delHtml = item.removed > 0 ? `<span class="diff-stat is-del">-${item.removed}</span>` : '';
+    const badgeHtml = item.unchanged
+      ? `<span class="diff-badge">无变更</span>`
+      : (!addHtml && !delHtml)
+        ? `<span class="diff-badge${item.changeKind === 'created' ? ' is-new' : ''}">${item.changeKind === 'created' ? '新建' : '已改'}</span>`
+        : '';
+    return (
+      `<button type="button" class="artifact-row" data-open-file="${encodeURIComponent(item.path)}">` +
+      `<span class="artifact-row-ic">${svgIcon(fileIconName(item.label), 'ic xs')}</span>` +
+      `<span class="artifact-row-main">` +
+      `<span class="artifact-row-name">${escapeHtml(item.label)}</span>` +
+      (item.dir ? `<span class="artifact-row-dir">${escapeHtml(item.dir)}</span>` : '') +
+      `</span>` +
+      `<span class="artifact-row-diff">${addHtml}${delHtml}${badgeHtml}</span>` +
+      `</button>`
+    );
+  }).join('');
+
   return (
-    `<section class="artifacts-strip" aria-label="文件变更">` +
-    artifacts.map((item) => {
-      const addHtml = item.added > 0 ? `<span class="diff-stat is-add">+${item.added}</span>` : '';
-      const delHtml = item.removed > 0 ? `<span class="diff-stat is-del">-${item.removed}</span>` : '';
-      const badgeHtml = item.unchanged
-        ? `<span class="diff-badge">无变更</span>`
-        : (!addHtml && !delHtml)
-          ? `<span class="diff-badge${item.changeKind === 'created' ? ' is-new' : ''}">${item.changeKind === 'created' ? '新建' : '已改'}</span>`
-          : '';
-      return (
-        `<button type="button" class="artifact-row" data-open-file="${encodeURIComponent(item.path)}">` +
-        `<span class="artifact-row-ic">${svgIcon(fileIconName(item.label), 'ic xs')}</span>` +
-        `<span class="artifact-row-main">` +
-        `<span class="artifact-row-name">${escapeHtml(item.label)}</span>` +
-        (item.dir ? `<span class="artifact-row-dir">${escapeHtml(item.dir)}</span>` : '') +
-        `</span>` +
-        `<span class="artifact-row-diff">${addHtml}${delHtml}${badgeHtml}</span>` +
-        `</button>`
-      );
-    }).join('') +
+    `<section class="artifacts-disc ${isOpen ? 'is-open' : ''}" data-art-key="${escapeHtml(artKey)}" aria-label="文件变更">` +
+    `<button type="button" class="step-tools-head" data-toggle-key="${escapeHtml(artKey)}" aria-expanded="${isOpen}">` +
+    `<span class="step-tools-text">文件变更 ${artifacts.length} 个</span>` +
+    `${sepHtml}${sumAddHtml}${sumDelHtml}` +
+    `${svgIcon('chevronRight', 'ic xs think-chev')}` +
+    `</button>` +
+    `<div class="think-collapse"><div class="think-body"><div class="artifacts-strip">${rowsHtml}</div></div></div>` +
     `</section>`
   );
 }
@@ -670,7 +685,7 @@ export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy,
     const togBtn = event.target.closest('[data-toggle-key]');
     if (togBtn) {
       const key = togBtn.dataset.toggleKey;
-      const box = togBtn.closest('.think-disc, .step-tools-quiet, .ta-item');
+      const box = togBtn.closest('.think-disc, .step-tools-quiet, .artifacts-disc, .ta-item');
       if (box) {
         const next = !box.classList.contains('is-open');
         manualOpen.set(key, next);
@@ -973,7 +988,7 @@ export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy,
     }
 
     const linksHtml = !item.live && combinedBody ? renderLinksPanel(combinedBody) : '';
-    const artifactsHtml = renderArtifactsPanel(item);
+    const artifactsHtml = renderArtifactsPanel(item, turnKey, manualOpen);
 
     // Track unobtrusive TTFT & output throughput metrics
     let perfText = '';
