@@ -4424,3 +4424,12 @@ html:not([data-theme="dark"]) .notice-bar.is-error {
   background: #252933 !important;
   color: #E5E7EB !important;
 }
+
+/* v1.1.4: Eliminate streaming output screen jitter on Android WebView */
+.chat-scroll {
+  scroll-behavior: auto !important;
+  overflow-anchor: none !important;
+}
+.chat-thread, .qa-page, .turn.assistant, .assistant-prose {
+  overflow-anchor: none !important;
+}

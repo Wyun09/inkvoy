@@ -592,11 +592,23 @@ export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy,
 
   function followBottomIfAttached() {
     if (userDetached) return;
-    const gap = scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight;
-    if (gap > 2) {
-      programmaticScrollUntil = performance.now() + 120;
-      scrollEl.scrollTop = scrollEl.scrollHeight - scrollEl.clientHeight;
-      lastScrollTop = scrollEl.scrollTop;
+    const now = performance.now();
+    if (now < programmaticScrollUntil) return;
+    const latestPage = threadEl.lastElementChild;
+    const targetNode = latestPage?.querySelector(':scope > .turn.assistant') || latestPage;
+    if (!targetNode) return;
+    const viewRect = scrollEl.getBoundingClientRect();
+    const contentRect = targetNode.getBoundingClientRect();
+    const overflow = contentRect.bottom - viewRect.bottom + 28;
+    if (overflow > 2) {
+      const nextTop = Math.min(
+        scrollEl.scrollHeight - scrollEl.clientHeight,
+        scrollEl.scrollTop + overflow
+      );
+      if (nextTop > scrollEl.scrollTop + 1) {
+        scrollEl.scrollTop = nextTop;
+        lastScrollTop = scrollEl.scrollTop;
+      }
     }
   }
 
@@ -1309,16 +1321,22 @@ export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy,
       setScrollButtonVisible(false);
       const latestEl = threadEl.lastElementChild;
       if (latestEl) {
-        programmaticScrollUntil = performance.now() + 450;
-        requestAnimationFrame(() => latestEl.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+        programmaticScrollUntil = performance.now() + 420;
+        requestAnimationFrame(() => {
+          const top = Math.max(0, latestEl.offsetTop - 12);
+          scrollEl.scrollTo({ top, behavior: 'smooth' });
+        });
       }
     } else if (sessionChanged) {
       userDetached = false;
       setScrollButtonVisible(false);
       const latestEl = threadEl.lastElementChild;
       if (latestEl) {
-        programmaticScrollUntil = performance.now() + 200;
-        requestAnimationFrame(() => latestEl.scrollIntoView({ behavior: 'auto', block: 'start' }));
+        programmaticScrollUntil = performance.now() + 180;
+        requestAnimationFrame(() => {
+          scrollEl.scrollTop = Math.max(0, latestEl.offsetTop - 12);
+          lastScrollTop = scrollEl.scrollTop;
+        });
       }
     } else if (isActive) {
       followBottomIfAttached();

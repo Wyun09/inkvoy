@@ -178,7 +178,7 @@ final class ProviderGateway {
                      PushbackReader reader = new PushbackReader(new InputStreamReader(inputStream, StandardCharsets.UTF_8), 128)) {
                     boolean streaming = !models && !searchOp && looksLikeEventStream(reader, contentType);
                     if (!streaming) {
-                        String result = readText(reader, models ? 1_048_576 : 8_388_608);
+                        String result = readText(reader, models ? 4_194_304 : Integer.MAX_VALUE);
                         if (job.cancelled.get()) throw new InterruptedIOException("请求已停止");
                         JSONObject value;
                         try {
@@ -200,7 +200,6 @@ final class ProviderGateway {
                             if (job.cancelled.get()) throw new InterruptedIOException("请求已停止");
                             if (System.nanoTime() > deadline) throw new IOException("接口生成超时");
                             total += count;
-                            if (total > 8_388_608) throw new IOException("接口响应超过 8 MB，已停止接收");
                             chunk.append(buffer, 0, count);
                             String observed = tail + new String(buffer, 0, count);
                             boolean done = DONE.matcher(observed).find();
