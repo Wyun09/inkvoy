@@ -71,7 +71,7 @@ final class ProviderGateway {
     }
 
     private HttpURLConnection openFollowingSafeRedirects(
-            Job job, URL initialUrl, boolean models, String key, byte[] body) throws IOException {
+            Job job, URL initialUrl, boolean models, String key, byte[] body, String methodOverride, JSONObject extraHeaders) throws IOException {
         URL current = initialUrl;
         for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
             HttpURLConnection connection = NetworkSettings.open(current);
@@ -82,9 +82,22 @@ final class ProviderGateway {
             connection.setRequestProperty("Accept", models ? "application/json" : "text/event-stream, application/json");
             connection.setRequestProperty("Connection", "keep-alive");
             connection.setRequestProperty("Cache-Control", "no-cache");
-            if (!key.isEmpty()) connection.setRequestProperty("Authorization", "Bearer " + key);
+            if (!key.isEmpty() && (extraHeaders == null || !extraHeaders.has("Authorization"))) {
+                connection.setRequestProperty("Authorization", "Bearer " + key);
+            }
+            if (extraHeaders != null) {
+                java.util.Iterator<String> hk = extraHeaders.keys();
+                while (hk.hasNext()) {
+                    String hn = hk.next();
+                    String hv = extraHeaders.optString(hn, "");
+                    if (hn.matches("[A-Za-z0-9-]{1,80}") && hv.indexOf('\r') < 0 && hv.indexOf('\n') < 0) {
+                        connection.setRequestProperty(hn, hv);
+                    }
+                }
+            }
             if (job.cancelled.get()) throw new InterruptedIOException("请求已停止");
-            if (!models && body != null) {
+            boolean isGet = models || "GET".equalsIgnoreCase(methodOverride);
+            if (!isGet && body != null) {
                 connection.setRequestMethod("POST");
                 connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
                 connection.setDoOutput(true);
@@ -134,7 +147,8 @@ final class ProviderGateway {
                 boolean account = "openai-account".equals(input.optString("kind"));
                 String operation = input.optString("operation", "chat");
                 boolean models = "models".equals(operation);
-                boolean searchOp = "search".equals(operation);
+                boolean rawSearchOp = "http-search".equals(operation);
+                boolean searchOp = "search".equals(operation) || rawSearchOp;
                 if (account) {
                     if (accounts == null) throw new IOException("账号登录通道不可用");
                     job.accountId = input.getString("accountId");
@@ -145,18 +159,31 @@ final class ProviderGateway {
                 if (key.length() > 16384 || key.indexOf('\r') >= 0 || key.indexOf('\n') >= 0) {
                     throw new IOException("API 凭据格式不正确");
                 }
-                URL url = account
-                        ? new URL(OpenAiAccounts.RESOURCE + (models ? "/models" : "/responses"))
-                        : endpointForOperation(input.getString("endpoint"), operation);
+                URL url;
+                if (account) {
+                    url = new URL(OpenAiAccounts.RESOURCE + (models ? "/models" : "/responses"));
+                } else if (rawSearchOp) {
+                    URI rawUri = new URI(input.getString("endpoint").trim());
+                    String sch = rawUri.getScheme();
+                    if (!("https".equalsIgnoreCase(sch) || "http".equalsIgnoreCase(sch)) || rawUri.getHost() == null) {
+                        throw new IOException("请输入完整的 HTTP(S) 搜索接口地址");
+                    }
+                    url = rawUri.toURL();
+                } else {
+                    url = endpointForOperation(input.getString("endpoint"), operation);
+                }
                 host = url.getHost();
+                String methodOverride = input.optString("method", models ? "GET" : "POST");
+                JSONObject extraHeaders = input.optJSONObject("headers");
                 byte[] body = null;
-                if (!models) {
-                    JSONObject requestBody = input.getJSONObject("body");
+                if (!models && !"GET".equalsIgnoreCase(methodOverride)) {
+                    JSONObject requestBody = input.optJSONObject("body");
+                    if (requestBody == null) requestBody = new JSONObject();
                     if (account) requestBody.put("store", false).put("stream", true);
                     body = requestBody.toString().getBytes(StandardCharsets.UTF_8);
                     if (body.length > 4_000_000) throw new IOException("API 请求超过 4 MB");
                 }
-                HttpURLConnection connection = openFollowingSafeRedirects(job, url, models, key, body);
+                HttpURLConnection connection = openFollowingSafeRedirects(job, url, models || rawSearchOp, key, body, methodOverride, extraHeaders);
                 httpStatus = connection.getResponseCode();
                 if (httpStatus < 200 || httpStatus >= 300) {
                     String detail = "";

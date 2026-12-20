@@ -13,7 +13,7 @@ import { createFileManager } from './file-manager.js';
 import { createSettingsView } from './settings-view.js';
 import { initOceanBackground } from './ocean-bg.js';
 
-export function initStudio({ client, native, providers, agentTools, extensions }) {
+export function initStudio({ client, native, providers, agentTools, extensions, memory }) {
   const root = document.getElementById('app');
   if (!root) return;
 
@@ -62,6 +62,9 @@ export function initStudio({ client, native, providers, agentTools, extensions }
     sideRail.innerHTML = `
       <div class="side-top-action">
         <button type="button" class="side-new-pill" id="btn-drawer-new">${svgIcon('plus', 'ic sm')}<span>新对话</span></button>
+      </div>
+      <div class="side-search-wrap">
+        <input id="session-search" class="side-search" type="search" placeholder="搜索历史对话…">
       </div>
       <div class="session-list" id="session-list"></div>
     `;
@@ -116,16 +119,26 @@ export function initStudio({ client, native, providers, agentTools, extensions }
             <button type="button" class="tool-pop-item" id="toggle-creator">${svgIcon('spark', 'ic sm')}<span>创造模式</span><span class="ctx-badge-pct">MCP/Skill</span><span class="micro-switch"></span></button>
             <div class="tool-pop-sep"></div>
             <button type="button" class="tool-pop-item" id="btn-attach">${svgIcon('paperclip', 'ic sm')}<span>导入文件</span></button>
+            <button type="button" class="tool-pop-item" id="btn-attach-img">${svgIcon('fileImage', 'ic sm')}<span>导入图片</span></button>
             <button type="button" class="tool-pop-item" id="sheet-browser">${svgIcon('globe', 'ic sm')}<span>DeepSeek 浏览器</span></button>
             <button type="button" class="tool-pop-item" id="sheet-computer">${svgIcon('eye', 'ic sm')}<span>虚拟桌面 / 预览</span></button>
             <button type="button" class="tool-pop-item" id="sheet-compact">${svgIcon('refresh', 'ic sm')}<span>上下文管理</span><span class="ctx-badge-pct" id="pop-ctx-pct">0%</span></button>
             <button type="button" class="tool-pop-item" id="sheet-files">${svgIcon('folder', 'ic sm')}<span>文件管理</span></button>
             <button type="button" class="tool-pop-item" id="sheet-terminal">${svgIcon('terminal', 'ic sm')}<span>本机终端</span></button>
           </div>
-          <form class="composer-box" id="chat-form">
-            <button type="button" class="composer-lead-btn" id="btn-tools-sheet" aria-label="工具与模式">${svgIcon('plus', 'ic sm')}</button>
-            <textarea class="composer-input" id="chat-input" rows="1" placeholder="" aria-label="输入消息"></textarea>
-            <button type="submit" class="send-btn" id="btn-send" aria-label="发送">${svgIcon('send', 'ic sm')}</button>
+          <div class="at-popover" id="at-menu" role="listbox" hidden></div>
+          <form class="composer-box is-rich" id="chat-form">
+            <div class="composer-chips" id="composer-chips" hidden></div>
+            <textarea class="composer-input" id="chat-input" rows="1" placeholder="发消息，输入 @ 引用文件或技能…" aria-label="输入消息"></textarea>
+            <div class="composer-bar-foot">
+              <div class="composer-foot-left">
+                <button type="button" class="composer-lead-btn" id="btn-tools-sheet" aria-label="工具与模式">${svgIcon('plus', 'ic sm')}</button>
+                <button type="button" class="composer-mini-btn" id="btn-at-trigger" aria-label="引用文件或技能">@</button>
+                <button type="button" class="composer-mini-btn" id="btn-quick-image" aria-label="导入图片">${svgIcon('fileImage', 'ic sm')}</button>
+                <div class="composer-mode-pills" id="composer-mode-pills"></div>
+              </div>
+              <button type="submit" class="send-btn" id="btn-send" aria-label="发送">${svgIcon('send', 'ic sm')}</button>
+            </div>
           </form>
         </div>
       </section>
@@ -165,8 +178,10 @@ export function initStudio({ client, native, providers, agentTools, extensions }
             <button type="button" class="s-pill" id="btn-comp-hist-fwd">前进</button>
             <button type="button" class="s-pill" id="btn-comp-reload">刷新</button>
             <button type="button" class="s-pill" id="btn-comp-5173">:5173</button>
+            <button type="button" class="s-pill" id="btn-comp-3000">:3000</button>
             <button type="button" class="s-pill" id="btn-comp-desktop">桌面版</button>
             <button type="button" class="s-pill" id="btn-comp-script">脚本</button>
+            <button type="button" class="s-pill" id="btn-comp-pip">小窗</button>
             <span class="grow"></span>
             <button type="button" class="s-pill danger" id="btn-comp-takeover">接管</button>
           </div>
@@ -450,7 +465,7 @@ export function initStudio({ client, native, providers, agentTools, extensions }
     const creatorOn = !!(s?.settings?.creator ?? (localStorage.getItem('inkvoy-creator-mode') === '1'));
     $('toggle-creator')?.classList.toggle('selected', creatorOn);
     const searchTag = $('pop-search-tag');
-    if (searchTag) searchTag.textContent = providers.hasDeepSeekSearch?.() ? 'API 原生' : '网页搜索';
+    if (searchTag) searchTag.textContent = providers.searchProviderLabel?.() || (providers.hasDeepSeekSearch?.() ? 'API 原生' : '网页搜索');
     const quickLbl = $('effort-quick-label');
     if (quickLbl) quickLbl.textContent = `思考: ${effortLabels[curEffort] || curEffort}`;
     $('btn-effort-quick')?.classList.toggle('is-active', curEffort !== 'none' && curEffort !== 'off');
@@ -461,20 +476,114 @@ export function initStudio({ client, native, providers, agentTools, extensions }
     const modelPill = $('composer-model-pill');
     if (modelPill) modelPill.textContent = curProv ? (curProv.model || curProv.name || 'API') : 'DeepSeek';
 
-    // Only show sessions with at least 1 sent message in the sidebar history!
-    const visibleSessions = state.sessions.filter((item) => Array.isArray(item.messages) && item.messages.length > 0);
+    // Render active composer mode pills (tappable shortcuts)
+    const modePillsEl = $('composer-mode-pills');
+    if (modePillsEl) {
+      const pills = [];
+      if (curEffort !== 'none' && curEffort !== 'off') pills.push(`<button type="button" class="c-mode-pill" data-quick-mode="thinking">思考·${effortLabels[curEffort] || curEffort}</button>`);
+      if (s?.settings?.search !== false) pills.push(`<button type="button" class="c-mode-pill" data-quick-mode="search">${escapeHtml(providers.searchProviderLabel?.() || '联网')}</button>`);
+      if (creatorOn) pills.push(`<button type="button" class="c-mode-pill is-creator" data-quick-mode="creator">创造</button>`);
+      modePillsEl.innerHTML = pills.join('');
+      modePillsEl.querySelectorAll('[data-quick-mode]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const m = b.dataset.quickMode;
+          if (m === 'thinking') $('toggle-thinking')?.click();
+          else if (m === 'search') $('sheet-search')?.click();
+          else if (m === 'creator') $('toggle-creator')?.click();
+        });
+      });
+    }
+
+    // Sidebar sessions: search + pinned group + rename / pin / delete actions
+    const qStr = ($('session-search')?.value || '').trim().toLowerCase();
+    const visibleSessions = state.sessions
+      .filter((item) => Array.isArray(item.messages) && item.messages.length > 0)
+      .filter((item) => !qStr || String(item.title || '新对话').toLowerCase().includes(qStr))
+      .sort((a, b) => {
+        if (!!a.pinned !== !!b.pinned) return a.pinned ? -1 : 1;
+        return (b.updatedAt || 0) - (a.updatedAt || 0);
+      });
     const listEl = $('session-list');
     if (!visibleSessions.length) {
-      listEl.innerHTML = '<div class="session-empty">发送消息后自动记录对话</div>';
+      listEl.innerHTML = `<div class="session-empty">${qStr ? '未找到匹配的对话' : '发送消息后自动记录对话'}</div>`;
     } else {
-      listEl.replaceChildren(...visibleSessions.map((item) => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'session-item' + (item.id === state.selected ? ' selected' : '');
-        btn.innerHTML = `<span>${escapeHtml(item.title || '新对话')}</span>`;
-        btn.onclick = () => { client.select(item.id); document.body.classList.remove('sidebar-open'); navigate('chat'); };
-        return btn;
-      }));
+      const nodes = [];
+      const pinned = visibleSessions.filter(x => x.pinned);
+      const normal = visibleSessions.filter(x => !x.pinned);
+      const buildRow = (item) => {
+        const wrap = document.createElement('div');
+        wrap.className = 'session-row' + (item.id === state.selected ? ' selected' : '') + (openSessionMenuId === item.id ? ' menu-open' : '');
+        const mainBtn = document.createElement('button');
+        mainBtn.type = 'button';
+        mainBtn.className = 'session-item' + (item.id === state.selected ? ' selected' : '');
+        mainBtn.innerHTML = `${item.pinned ? '<span class="session-pin-dot" title="已置顶"></span>' : ''}<span class="session-item-title">${escapeHtml(item.title || '新对话')}</span>`;
+        mainBtn.onclick = () => { openSessionMenuId = ''; client.select(item.id); document.body.classList.remove('sidebar-open'); navigate('chat'); };
+        const moreBtn = document.createElement('button');
+        moreBtn.type = 'button';
+        moreBtn.className = 'session-more-btn';
+        moreBtn.setAttribute('aria-label', '对话操作');
+        moreBtn.textContent = '⋯';
+        moreBtn.onclick = (ev) => {
+          ev.stopPropagation();
+          openSessionMenuId = openSessionMenuId === item.id ? '' : item.id;
+          render(client.snapshot());
+        };
+        const head = document.createElement('div');
+        head.className = 'session-row-head';
+        head.append(mainBtn, moreBtn);
+        wrap.append(head);
+        if (openSessionMenuId === item.id) {
+          const actions = document.createElement('div');
+          actions.className = 'session-row-actions';
+          const pinBtn = document.createElement('button');
+          pinBtn.type = 'button';
+          pinBtn.className = 's-pill';
+          pinBtn.textContent = item.pinned ? '取消置顶' : '置顶';
+          pinBtn.onclick = (ev) => { ev.stopPropagation(); client.update(item.id, { pinned: !item.pinned }); openSessionMenuId = ''; toast(item.pinned ? '已取消置顶' : '已置顶对话'); };
+          const renBtn = document.createElement('button');
+          renBtn.type = 'button';
+          renBtn.className = 's-pill';
+          renBtn.textContent = '重命名';
+          renBtn.onclick = (ev) => {
+            ev.stopPropagation();
+            const nextTitle = window.prompt('输入新对话名称', item.title || '');
+            if (nextTitle && nextTitle.trim()) {
+              client.update(item.id, { title: nextTitle.trim() });
+              toast('已重命名对话');
+            }
+            openSessionMenuId = '';
+            render(client.snapshot());
+          };
+          const delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 's-pill danger';
+          delBtn.textContent = '删除';
+          delBtn.onclick = (ev) => {
+            ev.stopPropagation();
+            try { client.remove(item.id); openSessionMenuId = ''; toast('已删除对话'); }
+            catch (err) { toast(err?.message || '无法删除当前运行中的会话'); }
+          };
+          actions.append(pinBtn, renBtn, delBtn);
+          wrap.append(actions);
+        }
+        return wrap;
+      };
+      if (pinned.length) {
+        const lbl = document.createElement('div');
+        lbl.className = 'session-group-lbl';
+        lbl.textContent = '已置顶';
+        nodes.push(lbl, ...pinned.map(buildRow));
+      }
+      if (normal.length) {
+        if (pinned.length) {
+          const lbl = document.createElement('div');
+          lbl.className = 'session-group-lbl';
+          lbl.textContent = '近期对话';
+          nodes.push(lbl);
+        }
+        nodes.push(...normal.map(buildRow));
+      }
+      listEl.replaceChildren(...nodes);
     }
 
     if (activePage === 'chat') {
@@ -519,6 +628,9 @@ export function initStudio({ client, native, providers, agentTools, extensions }
   document.addEventListener('click', (e) => {
     if ($('tools-sheet').classList.contains('is-open') && !$('tools-sheet').contains(e.target) && !$('btn-tools-sheet').contains(e.target)) {
       closeToolPop();
+    }
+    if (atMenuOpen && !$('at-menu')?.contains(e.target) && !$('btn-at-trigger')?.contains(e.target)) {
+      closeAtMenu();
     }
   });
   $('sheet-browser').addEventListener('click', () => { closeToolPop(); navigate('browser'); });
@@ -570,6 +682,167 @@ export function initStudio({ client, native, providers, agentTools, extensions }
     });
   });
 
+  let openSessionMenuId = '';
+  let pendingAttachments = [];
+  let pendingReferences = [];
+  const attachmentPreviews = new Map();
+  let atMenuOpen = false;
+  let atWorkspaceFiles = [];
+
+  function renderComposerChips() {
+    const box = $('composer-chips');
+    if (!box) return;
+    if (!pendingAttachments.length && !pendingReferences.length) {
+      box.hidden = true;
+      box.innerHTML = '';
+      return;
+    }
+    box.hidden = false;
+    const attHtml = pendingAttachments.map((a, idx) => {
+      const thumb = a?.id ? attachmentPreviews.get(a.id) : '';
+      return `<div class="c-chip ${a?.image ? 'is-img' : ''}">${thumb ? `<img class="c-chip-thumb" src="${thumb}" alt="">` : svgIcon(a?.image ? 'fileImage' : 'paperclip', 'ic sm')}<span class="c-chip-lbl">${escapeHtml(a?.name || a?.path || '附件')}</span><button type="button" class="c-chip-del" data-rm-att="${idx}" aria-label="移除">${svgIcon('close', 'ic sm')}</button></div>`;
+    }).join('');
+    const refHtml = pendingReferences.map((r, idx) => {
+      const ic = r.kind === 'skill' ? 'puzzle' : r.kind === 'memory' ? 'spark' : 'file';
+      return `<div class="c-chip is-ref">${svgIcon(ic, 'ic sm')}<span class="c-chip-lbl">@${escapeHtml(r.label || r.name || r.path)}</span><button type="button" class="c-chip-del" data-rm-ref="${idx}" aria-label="移除">${svgIcon('close', 'ic sm')}</button></div>`;
+    }).join('');
+    box.innerHTML = attHtml + refHtml;
+    box.querySelectorAll('[data-rm-att]').forEach((b) => b.addEventListener('click', () => {
+      pendingAttachments.splice(Number(b.dataset.rmAtt), 1);
+      renderComposerChips();
+    }));
+    box.querySelectorAll('[data-rm-ref]').forEach((b) => b.addEventListener('click', () => {
+      pendingReferences.splice(Number(b.dataset.rmRef), 1);
+      renderComposerChips();
+    }));
+  }
+
+  async function attachImportedPath(filePath) {
+    if (!filePath) return;
+    if (pendingAttachments.length + pendingReferences.length >= 8) {
+      toast('一次最多附加 8 个文件或引用');
+      return;
+    }
+    try {
+      const att = await native('file.attachment', { project: getProject(), path: filePath });
+      if (att && !pendingAttachments.some((x) => x.path === att.path)) {
+        pendingAttachments.push(att);
+        if (att.image && att.id) {
+          void native('media.data', { id: att.id }).then((dataUrl) => {
+            if (typeof dataUrl === 'string' && dataUrl.startsWith('data:')) {
+              attachmentPreviews.set(att.id, dataUrl);
+              renderComposerChips();
+            }
+          }).catch(() => {});
+        }
+        renderComposerChips();
+      }
+    } catch {
+      const fallback = { path: filePath, name: filePath.split('/').pop() || filePath };
+      if (!pendingReferences.some((x) => x.path === filePath)) {
+        pendingReferences.push({ kind: 'file', path: filePath, label: fallback.name });
+        renderComposerChips();
+      }
+    }
+  }
+
+  function closeAtMenu() {
+    atMenuOpen = false;
+    const menu = $('at-menu');
+    if (menu) menu.hidden = true;
+  }
+
+  async function openAtMenu(filterText = '') {
+    const menu = $('at-menu');
+    if (!menu) return;
+    atMenuOpen = true;
+    menu.hidden = false;
+    const qLower = String(filterText || '').trim().toLowerCase();
+    const extSnap = extensions?.snapshot?.() || {};
+    const skills = (extSnap.plugins || []).map((pl) => ({
+      kind: 'skill',
+      plugin: pl.id,
+      name: pl.name || pl.id,
+      label: pl.name || pl.id,
+      sub: pl.enabled ? '已启用 Skill' : '点击启用并加载',
+    })).filter((x) => !qLower || x.label.toLowerCase().includes(qLower));
+
+    if (!atWorkspaceFiles.length) {
+      try {
+        const fl = await native('file.list', { project: getProject(), path: '' });
+        const entries = Array.isArray(fl?.entries) ? fl.entries : (Array.isArray(fl) ? fl : []);
+        atWorkspaceFiles = entries.filter((e) => !e.directory && !e.isDirectory).slice(0, 30).map((e) => ({
+          kind: 'file',
+          path: e.path || e.name,
+          label: e.name || e.path,
+          sub: e.path || '工作区文件',
+        }));
+      } catch {}
+    }
+    const files = atWorkspaceFiles.filter((x) => !qLower || x.label.toLowerCase().includes(qLower) || x.path.toLowerCase().includes(qLower)).slice(0, 10);
+    const memCount = memory?.snapshot?.().memories?.length || 0;
+    const memItems = (!qLower || '记忆memory'.includes(qLower))
+      ? [{ kind: 'memory', label: '本机记忆', sub: `已存 ${memCount} 条事实` }]
+      : [];
+
+    const sections = [];
+    if (skills.length) {
+      sections.push(`<div class="at-sec-title">Skill 技能</div>` + skills.slice(0, 8).map((s, i) => `<button type="button" class="at-item" data-at-kind="skill" data-at-idx="${i}">${svgIcon('puzzle', 'ic sm')}<span class="at-item-main"><strong>${escapeHtml(s.label)}</strong><small>${escapeHtml(s.sub)}</small></span></button>`).join(''));
+    }
+    if (files.length) {
+      sections.push(`<div class="at-sec-title">工作区文件</div>` + files.map((f, i) => `<button type="button" class="at-item" data-at-kind="file" data-at-idx="${i}">${svgIcon('file', 'ic sm')}<span class="at-item-main"><strong>${escapeHtml(f.label)}</strong><small>${escapeHtml(f.sub)}</small></span></button>`).join(''));
+    }
+    if (memItems.length) {
+      sections.push(`<div class="at-sec-title">上下文</div>` + memItems.map((m, i) => `<button type="button" class="at-item" data-at-kind="memory" data-at-idx="${i}">${svgIcon('spark', 'ic sm')}<span class="at-item-main"><strong>${escapeHtml(m.label)}</strong><small>${escapeHtml(m.sub)}</small></span></button>`).join(''));
+    }
+    menu.innerHTML = sections.length ? sections.join('') : `<div class="at-empty">没有匹配的文件或技能</div>`;
+
+    const pickItem = async (item) => {
+      const inp = $('chat-input');
+      if (inp) {
+        inp.value = inp.value.replace(/(?:^|\s)@[^\s@]*$/, (m) => (m.startsWith(' ') ? ' ' : ''));
+        inp.focus();
+      }
+      if (pendingAttachments.length + pendingReferences.length >= 8) {
+        toast('一次最多附加 8 个文件或引用');
+        closeAtMenu();
+        return;
+      }
+      if (item.kind === 'skill') {
+        if (!pendingReferences.some((r) => r.kind === 'skill' && r.plugin === item.plugin)) {
+          pendingReferences.push({ kind: 'skill', plugin: item.plugin, name: item.name, label: item.label });
+          void extensions?.pluginToggle?.(item.plugin, true).catch(() => {});
+          toast(`已引用并加载技能：${item.label}`);
+        }
+      } else if (item.kind === 'file') {
+        if (!pendingReferences.some((r) => r.kind === 'file' && r.path === item.path)) {
+          pendingReferences.push({ kind: 'file', path: item.path, label: item.label });
+        }
+      } else if (item.kind === 'memory') {
+        if (!pendingReferences.some((r) => r.kind === 'memory')) {
+          pendingReferences.push({ kind: 'memory', label: '本机记忆' });
+        }
+      }
+      renderComposerChips();
+      closeAtMenu();
+    };
+
+    menu.querySelectorAll('.at-item').forEach((btn) => btn.addEventListener('click', () => {
+      const kind = btn.dataset.atKind;
+      const idx = Number(btn.dataset.atIdx);
+      const target = kind === 'skill' ? skills[idx] : kind === 'file' ? files[idx] : memItems[idx];
+      if (target) void pickItem(target);
+    }));
+  }
+
+  $('session-search')?.addEventListener('input', () => render(client.snapshot()));
+  $('btn-at-trigger')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (atMenuOpen) closeAtMenu();
+    else { atWorkspaceFiles = []; void openAtMenu(''); }
+  });
+  $('btn-quick-image')?.addEventListener('click', () => uiAct('import-image', { project: getProject() }));
+  $('btn-attach-img')?.addEventListener('click', () => { closeToolPop(); uiAct('import-image', { project: getProject() }); });
   $('btn-attach').addEventListener('click', () => { closeToolPop(); uiAct('import-file', { project: getProject() }); });
   $('btn-retry').addEventListener('click', () => void client.resume().catch((e) => toast(e.message)));
 
@@ -584,6 +857,9 @@ export function initStudio({ client, native, providers, agentTools, extensions }
   input.addEventListener('input', () => {
     input.style.height = 'auto';
     input.style.height = Math.min(112, Math.max(22, input.scrollHeight)) + 'px';
+    const m = input.value.slice(0, input.selectionStart || input.value.length).match(/(?:^|\s)@([^\s@]{0,32})$/);
+    if (m) void openAtMenu(m[1] || '');
+    else if (atMenuOpen) closeAtMenu();
   });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
@@ -594,9 +870,18 @@ export function initStudio({ client, native, providers, agentTools, extensions }
   $('chat-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const text = input.value.trim();
-    if (!text) return;
+    if (!text && !pendingAttachments.length && !pendingReferences.length) return;
+    closeAtMenu();
+    const atts = [...pendingAttachments];
+    const refs = [...pendingReferences];
     try {
-      await client.send(text, [], [], () => { input.value = ''; input.style.height = 'auto'; });
+      await client.send(text, atts, refs, () => {
+        input.value = '';
+        input.style.height = 'auto';
+        pendingAttachments = [];
+        pendingReferences = [];
+        renderComposerChips();
+      });
     } catch (err) {
       toast(err?.message || '发送失败');
     }
@@ -696,7 +981,8 @@ export function initStudio({ client, native, providers, agentTools, extensions }
     getSessionId: () => client.current()?.id || '',
     openContext: openContextSheet,
     getCreatorMode,
-    setCreatorMode
+    setCreatorMode,
+    memory
   });
 
   // Computer browser controls (via native 'browser.ui')
@@ -749,6 +1035,8 @@ export function initStudio({ client, native, providers, agentTools, extensions }
   $('btn-comp-hist-fwd').addEventListener('click', () => void compAction('forward'));
   $('btn-comp-reload').addEventListener('click', () => void compAction('reload'));
   $('btn-comp-5173').addEventListener('click', () => openCompUrl('http://127.0.0.1:5173'));
+  $('btn-comp-3000')?.addEventListener('click', () => openCompUrl('http://127.0.0.1:3000'));
+  $('btn-comp-pip')?.addEventListener('click', () => uiAct('enter-pip'));
   $('btn-comp-desktop').addEventListener('click', () => void compAction('desktop', { desktop: !compDesktop }));
   $('btn-comp-script').addEventListener('click', () => {
     $('comp-script-box').classList.toggle('is-open');
@@ -775,6 +1063,7 @@ export function initStudio({ client, native, providers, agentTools, extensions }
     questionState: (val) => questionView?.render(val),
     providerState: () => { settingsView?.renderProviders(); render(client.snapshot()); },
     extensionState: () => { if (activePage === 'settings') settingsView?.refreshAll(); },
+    memoryState: () => { if (activePage === 'settings') settingsView?.renderMemory?.(); },
     platformState: (val) => {
       if (val && typeof val === 'object') {
         bridgeStateObj = { ...bridgeStateObj, ...val };
@@ -796,7 +1085,10 @@ export function initStudio({ client, native, providers, agentTools, extensions }
         void native('terminal.input', { id: termId, data: event.text }).catch(() => {});
       } else if (event?.type === 'import') {
         toast(event.error || '已导入 ' + event.path);
-        if (!event.error && activePage === 'files') void fileManager.refresh();
+        if (!event.error) {
+          if (activePage === 'files') void fileManager.refresh();
+          if (activePage === 'chat' && event.path) void attachImportedPath(event.path);
+        }
       }
     },
   };

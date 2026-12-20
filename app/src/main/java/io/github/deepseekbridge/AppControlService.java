@@ -30,7 +30,7 @@ public class AppControlService extends AccessibilityService {
     private String observation="",observedPackage="";
     private int observedWindow,observedWidth,observedHeight,scrollEpoch,observedEpoch;
     private long observedAt;
-    private Button stop;
+    private View stop;
     private static final class Target{String path,pkg,viewId,cls,text,description;boolean editable;int window;}
     @Override protected void onServiceConnected(){instance=this;armed=false;generation++;}
     @Override public void onAccessibilityEvent(AccessibilityEvent e){int t=e.getEventType();if(t==AccessibilityEvent.TYPE_VIEW_SCROLLED||t==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED||t==AccessibilityEvent.TYPE_WINDOWS_CHANGED)scrollEpoch++;}
@@ -69,9 +69,34 @@ public class AppControlService extends AccessibilityService {
         try{return future.get(8,TimeUnit.SECONDS);}catch(TimeoutException e){future.cancel(false);cancel(id);throw new IOException("App 操控结果未确认；请重新观察，不要重复操作");}catch(ExecutionException e){throw new IOException(e.getCause().getMessage());}
     }
     void pause(){armed=false;generation++;operationId="";observation="";references.clear();if(stop!=null){try{((WindowManager)getSystemService(WINDOW_SERVICE)).removeView(stop);}catch(Exception ignored){}stop=null;}}
-    private void showStop(){if(stop!=null)return;stop=new Button(this);stop.setText("Inkvoy · 暂停操控");stop.setTextSize(12);stop.setTextColor(Color.WHITE);stop.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xff242a32));stop.setContentDescription("暂停 Inkvoy 的 App 操控");stop.setOnClickListener(v->pause());WindowManager.LayoutParams p=new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT,WindowManager.LayoutParams.WRAP_CONTENT,WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);p.gravity=Gravity.TOP|Gravity.END;p.y=48;((WindowManager)getSystemService(WINDOW_SERVICE)).addView(stop,p);}
+    private void showStop(){
+        if(stop!=null)return;
+        android.widget.LinearLayout bar=new android.widget.LinearLayout(this);
+        bar.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
+        bg.setColor(0xEE181A20);bg.setCornerRadius(48f);
+        bar.setBackground(bg);bar.setPadding(16,8,16,8);
+        Button retBtn=new Button(this);retBtn.setText("返回 Inkvoy");retBtn.setTextSize(11.5f);retBtn.setTextColor(0xFF93C5FD);retBtn.setBackgroundColor(Color.TRANSPARENT);retBtn.setPadding(12,4,12,4);retBtn.setMinHeight(0);retBtn.setMinimumHeight(0);
+        retBtn.setOnClickListener(v->{try{Intent i=getPackageManager().getLaunchIntentForPackage(getPackageName());if(i!=null)startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));}catch(Exception ignored){}});
+        Button pauseBtn=new Button(this);pauseBtn.setText("暂停操控");pauseBtn.setTextSize(11.5f);pauseBtn.setTextColor(Color.WHITE);pauseBtn.setBackgroundColor(Color.TRANSPARENT);pauseBtn.setPadding(12,4,12,4);pauseBtn.setMinHeight(0);pauseBtn.setMinimumHeight(0);
+        pauseBtn.setContentDescription("暂停 Inkvoy 的 App 操控");pauseBtn.setOnClickListener(v->pause());
+        bar.addView(retBtn);bar.addView(pauseBtn);stop=bar;
+        WindowManager.LayoutParams p=new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT,WindowManager.LayoutParams.WRAP_CONTENT,WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);
+        p.gravity=Gravity.TOP|Gravity.END;p.x=18;p.y=72;((WindowManager)getSystemService(WINDOW_SERVICE)).addView(stop,p);
+    }
     private void guard()throws IOException{if(!armed)throw new IOException("App 操控已暂停，请用户在 Inkvoy 中恢复");}
-    private AccessibilityNodeInfo foreground()throws IOException{guard();AccessibilityNodeInfo root=getRootInActiveWindow();if(root==null)throw new IOException("当前 App 没有提供可访问窗口，请先解锁并打开允许的 App");String pkg=String.valueOf(root.getPackageName());if(protectedPackage(this,pkg)||!allowed(this).contains(pkg)){root.recycle();throw new IOException("当前界面未获操控许可；可 launch 打开用户所选 App，系统授权界面请用户操作");}return root;}
+    private AccessibilityNodeInfo foreground()throws IOException{
+        guard();
+        AccessibilityNodeInfo root=getRootInActiveWindow();
+        if(root==null){
+            List<AccessibilityWindowInfo> wins=getWindows();
+            if(wins!=null)for(AccessibilityWindowInfo w:wins){if(w.getType()==AccessibilityWindowInfo.TYPE_APPLICATION){AccessibilityNodeInfo r=w.getRoot();if(r!=null){root=r;break;}}}
+        }
+        if(root==null)throw new IOException("当前 App 没有提供可访问窗口，请先解锁并打开允许的 App");
+        String pkg=String.valueOf(root.getPackageName());
+        if(protectedPackage(this,pkg)||!allowed(this).contains(pkg)){root.recycle();throw new IOException("当前界面未获操控许可；可 launch 打开用户所选 App，系统授权界面请用户操作");}
+        return root;
+    }
     private DisplayMetrics screen(){DisplayMetrics d=new DisplayMetrics();((WindowManager)getSystemService(WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(d);return d;}
     private static String text(CharSequence value){return value==null?"":value.toString().substring(0,Math.min(value.length(),500));}
     private JSONObject observe()throws Exception{

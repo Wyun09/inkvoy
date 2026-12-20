@@ -67,6 +67,9 @@ public final class StudioRuntime {
         if(operation.equals("device.apps"))return AppControlService.applications(context);
         if(operation.equals("device.configure"))return AppControlService.configure(context,a.getJSONArray("packages"));
         if(operation.equals("device.arm")||operation.equals("device.pause")){JSONObject state=AppControlService.setArmed(context,operation.equals("device.arm"));emit("device",state);return state;}
+        if(operation.equals("shizuku.status"))return shizukuStatus();
+        if(operation.equals("shizuku.exec"))return shizukuExec(a.getString("command"));
+        if(operation.equals("lsp.status"))return lspStatus();
         if(operation.startsWith("account."))return accounts().handle(operation,a);
         if(operation.equals("extension.import"))return extensions().importServers(a.getJSONArray("servers"));
         if(operation.startsWith("extension.")||operation.startsWith("plugin."))return extensions().handle(operation,a);
@@ -286,4 +289,107 @@ public final class StudioRuntime {
     public void cancelAll(){managed.close();for(Command c:commands.values())c.cancel();for(Pty t:terminals.values())t.close();terminals.clear();}
     public void detachTerminals(){for(Pty t:terminals.values())synchronized(t){t.attached=false;}}
     public void close(){closed=true;if(accounts!=null)accounts.close();if(extensions!=null)extensions.close();cancelAll();extensionControl.shutdownNow();processCleanup.shutdown();workers.shutdownNow();Thread cleanup=new Thread(()->{try{while(!workers.awaitTermination(30,TimeUnit.SECONDS)){}if(journal!=null)journal.close();}catch(InterruptedException e){Thread.currentThread().interrupt();}},"studio-close-journal");cleanup.setDaemon(true);cleanup.start();}
+
+    private String findBinary(String name) {
+        String[] dirs = {
+            "/data/data/com.termux/files/usr/bin",
+            "/data/data/com.termux/files/home/.local/bin",
+            context.getFilesDir().getAbsolutePath() + "/bin",
+            "/system/bin",
+            "/system/xbin"
+        };
+        for (String d : dirs) {
+            File f = new File(d, name);
+            if (f.isFile() && f.canExecute()) return f.getAbsolutePath();
+        }
+        String pathEnv = System.getenv("PATH");
+        if (pathEnv != null) {
+            for (String d : pathEnv.split(":")) {
+                if (d.isEmpty()) continue;
+                File f = new File(d, name);
+                if (f.isFile() && f.canExecute()) return f.getAbsolutePath();
+            }
+        }
+        return "";
+    }
+
+    private JSONObject shizukuStatus() throws JSONException {
+        boolean installed = false;
+        String version = "";
+        try {
+            android.content.pm.PackageInfo pi = context.getPackageManager().getPackageInfo("moe.shizuku.privileged.api", 0);
+            installed = true;
+            version = pi.versionName == null ? "" : pi.versionName;
+        } catch (Exception ignored) {}
+        String rish = findBinary("rish");
+        if (rish.isEmpty()) {
+            File localRish = new File(context.getFilesDir(), "rish");
+            if (localRish.isFile()) rish = localRish.getAbsolutePath();
+        }
+        return new JSONObject()
+                .put("installed", installed)
+                .put("version", version)
+                .put("rishFound", !rish.isEmpty())
+                .put("rishPath", rish)
+                .put("ready", installed && !rish.isEmpty())
+                .put("notice", !installed
+                        ? "未检测到 Shizuku 应用，请先安装并启动 Shizuku 服务"
+                        : rish.isEmpty()
+                        ? "已安装 Shizuku (" + version + ")；请在 Shizuku 中导出 rish 到 Termux PATH 以启用增强 Shell"
+                        : "Shizuku (" + version + ") 与 rish 桥接已就绪");
+    }
+
+    private JSONObject shizukuExec(String cmd) throws Exception {
+        if (cmd == null || cmd.trim().isEmpty() || cmd.length() > 8192) throw new IOException("Shizuku 命令无效");
+        String rish = findBinary("rish");
+        if (rish.isEmpty()) throw new IOException("未找到 rish 可执行文件，请先在 Shizuku 中配置 Termux rish");
+        ProcessBuilder pb = new ProcessBuilder("/system/bin/sh", rish, "-c", cmd);
+        pb.environment().put("RISH_APPLICATION_ID", context.getPackageName());
+        Process proc = pb.start();
+        StringBuilder out = new StringBuilder(), err = new StringBuilder();
+        Thread t1 = new Thread(() -> {
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(proc.getInputStream(), StandardCharsets.UTF_8))) {
+                char[] buf = new char[2048]; int n;
+                while ((n = br.read(buf)) != -1 && out.length() < 65536) out.append(buf, 0, n);
+            } catch (Exception ignored) {}
+        });
+        Thread t2 = new Thread(() -> {
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(proc.getErrorStream(), StandardCharsets.UTF_8))) {
+                char[] buf = new char[2048]; int n;
+                while ((n = br.read(buf)) != -1 && err.length() < 32768) err.append(buf, 0, n);
+            } catch (Exception ignored) {}
+        });
+        t1.start(); t2.start();
+        boolean finished = proc.waitFor(20, TimeUnit.SECONDS);
+        if (!finished) { proc.destroyForcibly(); throw new IOException("Shizuku 命令执行超时"); }
+        t1.join(1000); t2.join(1000);
+        return new JSONObject().put("ok", proc.exitValue() == 0).put("exitCode", proc.exitValue()).put("stdout", out.toString()).put("stderr", err.toString());
+    }
+
+    private JSONObject lspStatus() throws JSONException {
+        String[][] servers = {
+            {"typescript", "TypeScript / JS", "typescript-language-server", "npm i -g typescript typescript-language-server"},
+            {"python", "Python (Pyright)", "pyright-langserver", "npm i -g pyright"},
+            {"c_cpp", "C / C++ (clangd)", "clangd", "pkg install clang"},
+            {"rust", "Rust (rust-analyzer)", "rust-analyzer", "pkg install rust-analyzer"},
+            {"go", "Go (gopls)", "gopls", "go install golang.org/x/tools/gopls@latest"},
+            {"lua", "Lua (lua-language-server)", "lua-language-server", "pkg install lua-language-server"}
+        };
+        JSONArray list = new JSONArray();
+        int readyCount = 0;
+        for (String[] s : servers) {
+            String bin = findBinary(s[2]);
+            boolean found = !bin.isEmpty();
+            if (found) readyCount++;
+            list.put(new JSONObject()
+                    .put("id", s[0])
+                    .put("name", s[1])
+                    .put("binary", s[2])
+                    .put("installCmd", s[3])
+                    .put("installed", found)
+                    .put("path", bin));
+        }
+        return new JSONObject().put("servers", list).put("readyCount", readyCount).put("total", servers.length);
+    }
+
 }

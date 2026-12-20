@@ -34,7 +34,7 @@ export function createWebSearch({request,cancel,evidence=async()=>({sources:[],s
       if(ds&&Array.isArray(ds.results)){
        const sources=ds.results.slice(0,12).map(item=>({title:String(item.title||item.site_name||item.url||''),url:String(item.url||''),site:String(item.site_name||''),date:item.date||null,snippet:String(item.snippet||'')})).filter(s=>s.url);
        const content=ds.results.slice(0,8).map((item,i)=>`[${i+1}] ${item.title||'无标题'}${item.site_name?' · '+item.site_name:''}${item.date?' ('+String(item.date).slice(0,10)+')':''}\nURL: ${item.url||''}\n${item.summary||item.snippet||''}`).join('\n\n')||'未检索到相关网页结果。';
-       return {ok:true,query,content,sources,searchRequested:true,searchObserved:true,source:'deepseek_api_search',notice:'已通过 DeepSeek API 原生联网搜索（/v1/tools/search）返回结果。'};
+       return {ok:true,query,content,sources,searchRequested:true,searchObserved:true,source:(ds.provider||'api')+'_search',notice:`已通过 ${ds.label||'联网搜索 API'} 返回结果。`};
       }
      }catch(apiErr){
       // Fall back to built-in DeepSeek webpage search if native API search endpoint is unavailable on this key/plan.

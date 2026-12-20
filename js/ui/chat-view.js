@@ -46,6 +46,12 @@ const TOOL_CATEGORY_LABELS = {
   report_goal: '核验目标',
   delegate: '子代理',
   team_dispatch: '并行协作',
+  save_memory: '保存记忆',
+  delete_memory: '删除记忆',
+  create_skill: '创建技能',
+  create_mcp: '创建 MCP',
+  lsp_status: 'LSP 检测',
+  shizuku_shell: 'Shizuku 命令',
 };
 
 function toolCategoryLabel(name) {
@@ -1037,7 +1043,18 @@ export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy,
 
   function renderPageHtml(page, idx, sessionId, isLatest, session) {
     const userHtml = page.user
-      ? `<article class="turn user"><div class="user-bubble">${escapeHtml(contentToText(page.user.message?.content))}</div></article>`
+      ? (() => {
+          const um = page.user.message || {};
+          const atts = Array.isArray(um.attachments) ? um.attachments : [];
+          const refs = Array.isArray(um.references) ? um.references : [];
+          const metaChips = [
+            ...atts.map(a => `<span class="user-chip">${svgIcon(a?.image ? 'fileImage' : 'paperclip', 'ic sm')}<span>${escapeHtml(a?.name || a?.path || '附件')}</span></span>`),
+            ...refs.map(r => `<span class="user-chip is-ref">${svgIcon(r?.kind === 'skill' ? 'puzzle' : r?.kind === 'memory' ? 'spark' : 'file', 'ic sm')}<span>@${escapeHtml(r?.label || r?.name || r?.path || '引用')}</span></span>`),
+          ].join('');
+          const rawText = contentToText(um.content);
+          const rendered = renderMarkdown(rawText, false) || `<p>${escapeHtml(rawText)}</p>`;
+          return `<article class="turn user">${metaChips ? `<div class="user-meta-chips">${metaChips}</div>` : ''}<div class="user-bubble user-prose">${rendered}</div></article>`;
+        })()
       : '';
     const asstHtml = page.assistant ? renderAssistantHtml(page.assistant, idx, sessionId, session) : '';
     return `<section class="qa-page${isLatest ? ' is-latest' : ''}" data-page-idx="${idx}">${userHtml}${asstHtml}</section>`;

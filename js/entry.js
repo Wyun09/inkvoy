@@ -11,6 +11,7 @@ import { createClientStream } from './client-stream.js';
 import { createProviders } from './providers.js';
 import {createCoordinator} from './coordination.js';
 import {createAgentTools,createWebSearch} from './agent-tools.js';
+import {createMemory} from './memory.js';
 globalThis.Buffer = MobileBuffer;
 let sequence = 0;
 const statePending = new Map();
@@ -71,13 +72,23 @@ try { clientState = JSON.parse(NativeBridge.loadClientState?.() || '{}'); } catc
 const requestWeb=(id,body,onProgress,requestKey)=>new Promise((resolve,reject)=>{clientRequests.set(id,{resolve,reject,onProgress,stream:createClientStream()});engine.receive({id,path:'/v1/chat/completions',body,requestKey});});
 const interactions=createAgentTools({search:createWebSearch({request:requestWeb,cancel:id=>engine.cancel(id,false),evidence:text=>backend.searchEvidence(text),nativeSearch:(id,q,ori)=>providers.search(id,q,ori)}),onQuestion:value=>window.StudioUI?.questionState(value)});
 const extensions=createExtensions({native:workspace,onChange:value=>window.StudioUI?.extensionState?.(value)});
+const memory=createMemory({onChange:value=>window.StudioUI?.memoryState?.(value)});
 const coordinator=createCoordinator({providers,requestWeb,cancelWeb:id=>engine.cancel(id,false),native:workspace,interactions,tools:LOCAL_TOOLS,onUpdate:(event,persist)=>client.coordinationState(event,persist)});
-const agentTools={...interactions,cancelPreparation:()=>extensions.cancelPreparation(),supports:name=>coordinator.supports(name)||extensions.supports(name)||interactions.supports(name),run:(id,name,args,context)=>coordinator.supports(name)?coordinator.run(id,name,args,context):extensions.supports(name)?extensions.run(id,name,args,context):interactions.run(id,name,args,context),cancel:id=>coordinator.cancel(id)||extensions.cancel(id)||interactions.cancel(id)};
+const extraSystemTools={
+  supports:name=>name==='shizuku_shell'||name==='lsp_status',
+  async run(_id,name,args){
+    if(name==='shizuku_shell')return workspace('shizuku.exec',{command:args.command});
+    if(name==='lsp_status')return workspace('lsp.status',{});
+    throw new Error('未知系统工具');
+  },
+  cancel:()=>false
+};
+const agentTools={...interactions,cancelPreparation:()=>extensions.cancelPreparation(),supports:name=>memory.supports(name)||extraSystemTools.supports(name)||coordinator.supports(name)||extensions.supports(name)||interactions.supports(name),run:(id,name,args,context)=>memory.supports(name)?memory.run(id,name,args,context):extraSystemTools.supports(name)?extraSystemTools.run(id,name,args,context):coordinator.supports(name)?coordinator.run(id,name,args,context):extensions.supports(name)?extensions.run(id,name,args,context):interactions.run(id,name,args,context),cancel:id=>coordinator.cancel(id)||extensions.cancel(id)||interactions.cancel(id)};
 const renderClient=frameQueue(state=>window.StudioUI?.render(state));
 const client = createClient({
   modelInfo:()=>providers.current()?{name:providers.current().name,model:providers.current().model,source:'api',provider:{...providers.current()}}:{name:'DeepSeek',model:'deepseek-web',source:'web'},
   initialState:clientState, native:workspace,agentTools,coordinationInfo:work=>coordinator.catalog(work),
-  toolCatalog:async context=>[...LOCAL_TOOLS,...await extensions.listTools(context)],extensionInstructions:()=>extensions.skillHints(),activeSkills:()=>extensions.activeSkills(),ensureExtensions:()=>extensions.ensureLoaded(),
+  toolCatalog:async context=>[...LOCAL_TOOLS,...await extensions.listTools(context)],extensionInstructions:()=>extensions.skillHints(),activeSkills:()=>extensions.activeSkills(),ensureExtensions:()=>extensions.ensureLoaded(),memoryPrompt:()=>memory.promptBlock(),enableSkillPlugin:id=>extensions.pluginToggle(id,true),
   request:(id,body,onProgress,connection)=>connection?.source==='api'?providers.request(id,body,onProgress,connection.provider):requestWeb(id,body,onProgress),
   generateTitle:async(messages)=>{const raw=await providers.quickComplete(messages);if(raw)return raw;try{const r=await requestWeb('title-'+Date.now(),{model:'deepseek-web',conversation_id:'studio-title-'+Date.now(),messages,stream:false,web_search:false,reasoning_effort:'off',bridge_output_mode:'stable'},()=>{});return String(r?.choices?.[0]?.message?.content||'').trim();}catch{return null;}},
   cancel:id=>{if(!providers.cancel(id))engine.cancel(id,false);},serialize:encodeState,saveState:raw=>saveLocal('client', raw),
@@ -120,7 +131,7 @@ globalThis.AndroidEngine = {
   },
 };
 try {
-  initStudio({client,native:workspace,providers,agentTools,extensions});
+  initStudio({client,native:workspace,providers,agentTools,extensions,memory});
   installViewport();
   BridgeDashboard.navigate('chat');
   NativeBridge.ready();

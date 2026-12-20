@@ -101,17 +101,99 @@ export function createProviders({native=globalThis.NativeBridge,save,initial={},
   const p=pending.get(id);if(!p)return !!retry;
   native.providerCancel?.(id);clearTimeout(p.timer);pending.delete(id);p.reject(new Error('请求已停止'));return true;
  }
+ const SEARCH_STORAGE_KEY='inkvoy-search-config-v1';
+ const SEARCH_LABELS={deepseek:'DeepSeek API',tavily:'Tavily',bocha:'博查 Bocha',brave:'Brave Search',serper:'Serper (Google)',custom:'自定义搜索 API'};
+ function loadSearchConfig(){
+  try{
+   const raw=globalThis.localStorage?.getItem(SEARCH_STORAGE_KEY);
+   if(!raw)return {provider:'deepseek',apiKey:'',endpoint:''};
+   const parsed=JSON.parse(raw);
+   const provider=SEARCH_LABELS[parsed.provider]?parsed.provider:'deepseek';
+   return {provider,apiKey:String(parsed.apiKey||'').trim(),endpoint:String(parsed.endpoint||'').trim()};
+  }catch{return {provider:'deepseek',apiKey:'',endpoint:''};}
+ }
+ let searchConfig=loadSearchConfig();
+ function getSearchConfig(){return {...searchConfig};}
+ function setSearchConfig(patch){
+  const next={...searchConfig,...patch};
+  if(!SEARCH_LABELS[next.provider])next.provider='deepseek';
+  next.apiKey=String(next.apiKey||'').trim().slice(0,4096);
+  next.endpoint=String(next.endpoint||'').trim().slice(0,2048);
+  searchConfig=next;
+  try{globalThis.localStorage?.setItem(SEARCH_STORAGE_KEY,JSON.stringify(next));}catch{}
+  onChange(snapshot());
+  return getSearchConfig();
+ }
  function findDeepSeekProfile(){
   const cur=current();
   if(cur&&cur.kind!=='openai-account'&&cur.key&&/deepseek\.com/i.test(cur.endpoint||''))return cur;
   return profiles.find(p=>p.kind!=='openai-account'&&p.key&&/deepseek\.com/i.test(p.endpoint||''))||null;
  }
- async function search(id,query,oriQuestion='',profile=findDeepSeekProfile()){
-  if(!profile)return null;
-  const body={query:String(query||'').trim().slice(0,128),count:8,need_content:false,...(oriQuestion?{ori_question:String(oriQuestion).trim().slice(0,128)}:{})};
-  const r=await start('ds-search-'+id,profile,body,null,'search',false);
+ function rawHttpSearch(id,{endpoint,method='POST',headers={},key='',body={}}){
+  return new Promise((resolve,reject)=>{
+   if(!native?.providerRequest){reject(new Error('当前环境不支持原生搜索请求'));return;}
+   const stream=createClientStream(),timer=setTimeout(()=>{pending.delete(id);native.providerCancel?.(id);reject(new Error('联网搜索请求超时'));},30000);
+   const redact=text=>{let v=String(text||'搜索请求失败');if(key)v=v.split(key).join('[已隐藏]');return v.replace(/Bearer\s+[^\s"']+/gi,'Bearer [已隐藏]').slice(0,500);};
+   pending.set(id,{resolve,reject,stream,timer,onProgress:null,operation:'http-search',background:false,redact});
+   native.providerRequest(id,JSON.stringify({endpoint,key,method,headers,operation:'http-search',body}));
+  });
+ }
+ async function search(id,query,oriQuestion='',overrideCfg=null){
+  const cfg=overrideCfg||searchConfig;
+  const q=String(query||'').trim().slice(0,400);
+  if(!q)return null;
+  const prov=cfg.provider||'deepseek';
+  const key=String(cfg.apiKey||'').trim();
+  if(prov==='tavily'){
+   if(!key)return null;
+   const r=await rawHttpSearch('tavily-'+id,{endpoint:'https://api.tavily.com/search',method:'POST',headers:{'Content-Type':'application/json'},body:{api_key:key,query:q,max_results:8,search_depth:'basic'}});
+   const items=(Array.isArray(r?.results)?r.results:[]).map(x=>({title:x.title||'',url:x.url||'',site_name:x.url?(()=>{try{return new URL(x.url).hostname;}catch{return '';}})():'',date:x.published_date||null,snippet:x.content||''}));
+   return {raw:r,results:items,provider:'tavily',label:SEARCH_LABELS.tavily};
+  }
+  if(prov==='bocha'){
+   if(!key)return null;
+   const r=await rawHttpSearch('bocha-'+id,{endpoint:'https://api.bochaai.com/v1/web-search',method:'POST',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},key,body:{query:q,count:8,summary:true}});
+   const rawList=r?.data?.webPages?.value||r?.webPages?.value||r?.results||[];
+   const items=(Array.isArray(rawList)?rawList:[]).map(x=>({title:x.name||x.title||'',url:x.url||'',site_name:x.siteName||x.site_name||'',date:x.datePublished||x.dateLastCrawled||null,snippet:x.summary||x.snippet||''}));
+   return {raw:r,results:items,provider:'bocha',label:SEARCH_LABELS.bocha};
+  }
+  if(prov==='brave'){
+   if(!key)return null;
+   const r=await rawHttpSearch('brave-'+id,{endpoint:'https://api.search.brave.com/res/v1/web/search?count=8&q='+encodeURIComponent(q),method:'GET',headers:{'X-Subscription-Token':key,Accept:'application/json'},key});
+   const rawList=r?.web?.results||r?.results||[];
+   const items=(Array.isArray(rawList)?rawList:[]).map(x=>({title:x.title||'',url:x.url||'',site_name:x.profile?.name||'',date:x.age||x.page_age||null,snippet:x.description||''}));
+   return {raw:r,results:items,provider:'brave',label:SEARCH_LABELS.brave};
+  }
+  if(prov==='serper'){
+   if(!key)return null;
+   const r=await rawHttpSearch('serper-'+id,{endpoint:'https://google.serper.dev/search',method:'POST',headers:{'X-API-KEY':key,'Content-Type':'application/json'},key,body:{q,num:8}});
+   const rawList=r?.organic||r?.results||[];
+   const items=(Array.isArray(rawList)?rawList:[]).map(x=>({title:x.title||'',url:x.link||x.url||'',site_name:x.source||'',date:x.date||null,snippet:x.snippet||''}));
+   return {raw:r,results:items,provider:'serper',label:SEARCH_LABELS.serper};
+  }
+  if(prov==='custom'){
+   const ep=String(cfg.endpoint||'').trim();
+   if(!ep)return null;
+   const r=await rawHttpSearch('custom-search-'+id,{endpoint:ep,method:'POST',headers:{...(key?{Authorization:'Bearer '+key}:{}),'Content-Type':'application/json'},key,body:{query:q,q,count:8}});
+   const rawList=Array.isArray(r?.results)?r.results:Array.isArray(r?.data)?r.data:Array.isArray(r?.items)?r.items:Array.isArray(r?.organic)?r.organic:[];
+   const items=rawList.map(x=>({title:x.title||x.name||'',url:x.url||x.link||'',site_name:x.site_name||x.siteName||x.source||'',date:x.date||x.published_date||null,snippet:x.snippet||x.summary||x.content||x.description||''}));
+   return {raw:r,results:items,provider:'custom',label:SEARCH_LABELS.custom};
+  }
+  const dsProfile=key?{endpoint:cfg.endpoint||'https://api.deepseek.com/v1',key}:findDeepSeekProfile();
+  if(!dsProfile)return null;
+  const body={query:q.slice(0,128),count:8,need_content:false,...(oriQuestion?{ori_question:String(oriQuestion).trim().slice(0,128)}:{})};
+  const r=await start('ds-search-'+id,dsProfile,body,null,'search',false);
   const items=Array.isArray(r?.results)?r.results:Array.isArray(r?.data)?r.data:Array.isArray(r?.items)?r.items:[];
-  return {raw:r,results:items,endpoint:profile.endpoint};
+  return {raw:r,results:items,endpoint:dsProfile.endpoint,provider:'deepseek',label:SEARCH_LABELS.deepseek};
+ }
+ function hasSearchApi(){
+  if(searchConfig.provider==='deepseek')return Boolean(searchConfig.apiKey||findDeepSeekProfile());
+  if(searchConfig.provider==='custom')return Boolean(searchConfig.endpoint);
+  return Boolean(searchConfig.apiKey);
+ }
+ function searchProviderLabel(){
+  if(!hasSearchApi())return '网页搜索';
+  return SEARCH_LABELS[searchConfig.provider]||'API 搜索';
  }
  async function quickComplete(messages,profile=current()){
   if(!profile||profile.kind==='openai-account')return null;
@@ -129,5 +211,5 @@ export function createProviders({native=globalThis.NativeBridge,save,initial={},
   }
   return null;
  }
- return {snapshot,current,upsert,select,remove,request,models,catalog,discover,event,cancel,search,quickComplete,hasDeepSeekSearch:()=>Boolean(findDeepSeekProfile()),cancelModels(){for(const [id,p]of pending)if(p.operation==='models'&&!p.background)cancel(id);},profile:id=>{const p=profiles.find(p=>p.id===id);return p?{...p}:null;}};
+ return {snapshot,current,upsert,select,remove,request,models,catalog,discover,event,cancel,search,quickComplete,hasDeepSeekSearch:()=>hasSearchApi(),hasSearchApi,searchProviderLabel,getSearchConfig,setSearchConfig,cancelModels(){for(const [id,p]of pending)if(p.operation==='models'&&!p.background)cancel(id);},profile:id=>{const p=profiles.find(p=>p.id===id);return p?{...p}:null;}};
 }

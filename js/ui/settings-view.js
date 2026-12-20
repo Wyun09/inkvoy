@@ -39,7 +39,8 @@ export function createSettingsView(container, {
   getSessionId,
   openContext,
   getCreatorMode = () => false,
-  setCreatorMode = () => {}
+  setCreatorMode = () => {},
+  memory = null
 }) {
   let activeView = 'home';
   let accounts = [];
@@ -58,6 +59,8 @@ export function createSettingsView(container, {
   let appControlConsent = false;
   let appControlLoaded = false;
   let previewOpenKey = '';
+  let autoPipOn = (() => { try { return localStorage.getItem('inkvoy-auto-pip') === '1'; } catch { return false; } })();
+  let shizukuEnabled = (() => { try { return localStorage.getItem('inkvoy-shizuku-enabled') === '1'; } catch { return false; } })();
 
   const subHead = title => `
     <div class="s-sub-head">
@@ -93,6 +96,18 @@ export function createSettingsView(container, {
               <span class="s-menu-ic">${svgIcon('chat', 'ic')}</span>
               <span class="s-menu-title">对话与上下文</span>
               <span class="s-menu-val" id="s-home-chat-val">联网开</span>
+              <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
+            </button>
+            <button type="button" class="s-menu-item" data-snav="search">
+              <span class="s-menu-ic">${svgIcon('search', 'ic')}</span>
+              <span class="s-menu-title">联网搜索 API</span>
+              <span class="s-menu-val" id="s-home-search-val">DeepSeek</span>
+              <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
+            </button>
+            <button type="button" class="s-menu-item" data-snav="memory">
+              <span class="s-menu-ic">${svgIcon('spark', 'ic')}</span>
+              <span class="s-menu-title">Agent 与记忆</span>
+              <span class="s-menu-val" id="s-home-mem-val">0/100</span>
               <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
             </button>
             <button type="button" class="s-menu-item" data-snav="gateway">
@@ -366,6 +381,7 @@ export function createSettingsView(container, {
           <div class="s-sec-head-row">
             <span class="s-sec-title">Skill 技能库 · <span id="s-plugin-count">0 个</span></span>
             <div class="s-row-actions">
+              <button type="button" class="s-pill" id="s-skill-reload">手动加载</button>
               <button type="button" class="s-pill" id="s-skill-import-toggle">导入</button>
               <button type="button" class="s-pill primary" id="s-skill-add-toggle">自建</button>
             </div>
@@ -434,8 +450,16 @@ export function createSettingsView(container, {
               </div>
               <button type="button" class="micro-switch" id="s-ac-consent" role="switch" aria-checked="false"></button>
             </div>
+            <div class="s-row">
+              <div class="s-row-info">
+                <div class="s-row-title">切出时自动小窗（画中画）</div>
+                <div class="s-row-sub">离开应用或 AI 操控其他 App 时自动缩小为悬浮小窗</div>
+              </div>
+              <button type="button" class="micro-switch" id="s-autopip-sw" role="switch" aria-checked="false"></button>
+            </div>
             <div class="s-ac-actions">
               <button type="button" class="s-pill primary full" id="s-ac-arm-btn">启用本次操控</button>
+              <button type="button" class="s-pill" id="s-enter-pip-now">立即小窗</button>
             </div>
           </div>
 
@@ -471,6 +495,12 @@ export function createSettingsView(container, {
 
           <div class="s-sec-title">环境包与离线镜像</div>
           <div class="s-group">
+            <button type="button" class="s-row s-row-tap" data-snav="lsp">
+              <span class="s-row-ic">${svgIcon('fileCode', 'ic sm')}</span>
+              <div class="s-row-info"><div class="s-row-title">LSP 代码智能框架</div><div class="s-row-sub">管理 TypeScript / Python / C++ / Rust / Go 语言服务器</div></div>
+              <span class="s-menu-val" id="s-ws-lsp-val">检测</span>
+              <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
+            </button>
             <button type="button" class="s-row s-row-tap" id="s-env-packages">
               <span class="s-row-ic">${svgIcon('layers', 'ic sm')}</span>
               <div class="s-row-info"><div class="s-row-title">环境包与工具链</div></div>
@@ -579,6 +609,12 @@ export function createSettingsView(container, {
               <span class="s-menu-val" id="s-sys-ac-val">去配置</span>
               <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
             </button>
+            <button type="button" class="s-row s-row-tap" data-snav="shizuku">
+              <span class="s-row-ic">${svgIcon('terminal', 'ic sm')}</span>
+              <div class="s-row-info"><div class="s-row-title">Shizuku 增强权限</div><div class="s-row-sub">检测 Shizuku 服务与 rish 提权桥接</div></div>
+              <span class="s-menu-val" id="s-sys-shizuku-val">检测</span>
+              <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
+            </button>
             <button type="button" class="s-row s-row-tap" data-perm="permission-app-settings">
               <span class="s-row-ic">${svgIcon('settings', 'ic sm')}</span>
               <div class="s-row-info"><div class="s-row-title">系统应用详情</div></div>
@@ -600,6 +636,106 @@ export function createSettingsView(container, {
             </button>
           </div>
         </div>
+
+        <!-- LEVEL 2: SUB-PAGE 8 — 联网搜索 API -->
+        <div class="s-view" data-sview="search">
+          ${subHead('联网搜索')}
+          <div class="s-sec-title">搜索提供方（独立于对话模型，切换任何模型均可联网）</div>
+          <div class="s-group s-form-card">
+            <div class="s-row">
+              <div class="s-row-info">
+                <div class="s-row-title">搜索提供方</div>
+                <div class="s-row-sub">提供的工具：联网搜索 · 网页检索</div>
+              </div>
+              <select id="s-search-provider" class="s-select">
+                <option value="deepseek">DeepSeek API</option>
+                <option value="tavily">Tavily</option>
+                <option value="bocha">博查 Bocha</option>
+                <option value="brave">Brave Search</option>
+                <option value="serper">Serper (Google)</option>
+                <option value="custom">自定义搜索 API</option>
+              </select>
+            </div>
+            <div class="s-field">
+              <label for="s-search-key">搜索 API 密钥</label>
+              <input id="s-search-key" type="password" placeholder="粘贴 API Key（DeepSeek 可留空以复用模型 Key）">
+            </div>
+            <div class="s-field" id="s-search-ep-wrap" hidden>
+              <label for="s-search-ep">自定义搜索接口地址</label>
+              <input id="s-search-ep" placeholder="https://example.com/v1/search">
+            </div>
+            <div class="s-ac-actions">
+              <button type="button" class="s-pill" id="s-search-test">测试搜索</button>
+              <button type="button" class="s-pill primary" id="s-search-save">保存配置</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- LEVEL 2: SUB-PAGE 9 — Agent 与记忆 -->
+        <div class="s-view" data-sview="memory">
+          ${subHead('Agent 与记忆')}
+          <div class="s-sec-title">自定义 Agent 指令</div>
+          <div class="s-group s-form-card">
+            <div class="s-field">
+              <textarea id="s-agent-profile" class="s-textarea" rows="4" placeholder="输入希望 AI 长期遵循的风格、规范或个人偏好…"></textarea>
+              <div style="display:flex;gap:8px;margin-top:8px">
+                <button type="button" class="s-pill primary" id="s-profile-save">保存</button>
+                <button type="button" class="s-pill" id="s-profile-reset">重置为模板</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="s-sec-head-row">
+            <span class="s-sec-title">记忆（自动加载到新对话）</span>
+            <span class="s-ext-pill muted" id="s-mem-count">0/100</span>
+          </div>
+          <div class="s-group s-form-card">
+            <div class="s-field">
+              <div class="s-inline-input">
+                <input id="s-mem-input" placeholder="手动添加一条需要 AI 记住的事实…">
+                <button type="button" class="s-pill primary" id="s-mem-add">添加</button>
+              </div>
+            </div>
+          </div>
+          <div class="s-group s-ext-cards" id="s-mem-list"></div>
+        </div>
+
+        <!-- LEVEL 2: SUB-PAGE 10 — LSP 代码智能框架 -->
+        <div class="s-view" data-sview="lsp">
+          ${subHead('LSP 代码智能框架')}
+          <div class="s-sec-head-row">
+            <span class="s-sec-title">本机语言服务器 · <span id="s-lsp-summary">检测中</span></span>
+            <button type="button" class="s-pill" id="s-lsp-refresh">重新扫描</button>
+          </div>
+          <div class="s-group s-ext-cards" id="s-lsp-list"></div>
+        </div>
+
+        <!-- LEVEL 2: SUB-PAGE 11 — Shizuku 增强权限 -->
+        <div class="s-view" data-sview="shizuku">
+          ${subHead('Shizuku 增强权限')}
+          <div class="s-sec-title">服务与桥接状态</div>
+          <div class="s-group s-form-card">
+            <div class="s-row">
+              <span class="s-row-ic">${svgIcon('terminal', 'ic sm')}</span>
+              <div class="s-row-info">
+                <div class="s-row-title" id="s-shizuku-title">正在检测 Shizuku…</div>
+                <div class="s-row-sub" id="s-shizuku-notice">通过 Shizuku + rish 可为 AI 提供免 Root ADB 级 Shell 能力</div>
+              </div>
+              <span class="s-ext-pill muted" id="s-shizuku-pill">检测中</span>
+            </div>
+            <div class="s-row">
+              <div class="s-row-info">
+                <div class="s-row-title">启用 Shizuku Shell 增强</div>
+                <div class="s-row-sub">允许 AI 调用 shizuku_shell 执行系统级诊断与命令</div>
+              </div>
+              <button type="button" class="micro-switch" id="s-shizuku-sw" role="switch" aria-checked="false"></button>
+            </div>
+            <div class="s-ac-actions">
+              <button type="button" class="s-pill primary" id="s-shizuku-open">打开 Shizuku</button>
+              <button type="button" class="s-pill" id="s-shizuku-refresh">重新检测</button>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   `;
@@ -616,7 +752,11 @@ export function createSettingsView(container, {
     if (target === 'models') void refreshAccounts();
     if (target === 'extensions') { syncCreatorMode(); void refreshExtensions(); void refreshAppControlStatusOnly(); }
     if (target === 'system') void refreshAppControlStatusOnly();
-    if (target === 'appcontrol') void refreshAppControl();
+    if (target === 'appcontrol') { syncAutoPip(); void refreshAppControl(); }
+    if (target === 'search') renderSearchConfig();
+    if (target === 'memory') renderMemory();
+    if (target === 'lsp') void refreshLsp();
+    if (target === 'shizuku') void refreshShizuku();
     if (target === 'workspace') {
       void refreshEnv();
       void refreshProcesses();
@@ -1053,6 +1193,113 @@ export function createSettingsView(container, {
     }
   }
 
+  function syncAutoPip() {
+    const sw = q('#s-autopip-sw');
+    if (sw) {
+      sw.classList.toggle('on', autoPipOn);
+      sw.setAttribute('aria-checked', String(autoPipOn));
+    }
+  }
+
+  function renderSearchConfig() {
+    const cfg = providers.getSearchConfig?.() || { provider: 'deepseek', apiKey: '', endpoint: '' };
+    const sel = q('#s-search-provider');
+    const keyEl = q('#s-search-key');
+    const epWrap = q('#s-search-ep-wrap');
+    const epEl = q('#s-search-ep');
+    if (sel) sel.value = cfg.provider || 'deepseek';
+    if (keyEl) keyEl.value = cfg.apiKey || '';
+    if (epEl) epEl.value = cfg.endpoint || '';
+    if (epWrap) epWrap.hidden = (cfg.provider !== 'custom' && cfg.provider !== 'deepseek');
+    const hv = q('#s-home-search-val');
+    if (hv) hv.textContent = providers.searchProviderLabel?.() || 'DeepSeek';
+  }
+
+  function renderMemory() {
+    const snap = memory?.snapshot?.() || { agentProfile: '', memories: [], max: 100 };
+    const profEl = q('#s-agent-profile');
+    if (profEl && document.activeElement !== profEl) profEl.value = snap.agentProfile || '';
+    const cntEl = q('#s-mem-count');
+    if (cntEl) cntEl.textContent = `${snap.memories.length}/${snap.max || 100}`;
+    const hv = q('#s-home-mem-val');
+    if (hv) hv.textContent = `${snap.memories.length}/${snap.max || 100}`;
+    const listEl = q('#s-mem-list');
+    if (!listEl) return;
+    listEl.innerHTML = snap.memories.length ? snap.memories.map(m => {
+      const d = new Date(m.createdAt || Date.now());
+      const ds = `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
+      return `
+        <div class="s-ext-card s-mem-card">
+          <div class="s-mem-body">
+            <div class="s-mem-text">${esc(m.text)}</div>
+            <button type="button" class="s-mem-del" data-mem-del="${esc(m.id)}" aria-label="删除记忆">${svgIcon('trash', 'ic sm')}</button>
+          </div>
+          <div class="s-mem-date">${esc(ds)}</div>
+        </div>
+      `;
+    }).join('') : `<div class="s-empty">暂无保存的记忆，对话中 AI 会自动沉淀或由你手动添加</div>`;
+    listEl.querySelectorAll('[data-mem-del]').forEach(btn => btn.addEventListener('click', () => {
+      memory?.remove?.(btn.dataset.memDel);
+      renderMemory();
+      showToast('已删除记忆');
+    }));
+  }
+
+  async function refreshLsp() {
+    const listEl = q('#s-lsp-list');
+    const sumEl = q('#s-lsp-summary');
+    const wsVal = q('#s-ws-lsp-val');
+    if (!listEl) return;
+    try {
+      const res = await native('lsp.status');
+      const servers = Array.isArray(res?.servers) ? res.servers : [];
+      const ready = Number(res?.readyCount) || 0;
+      if (sumEl) sumEl.textContent = `${ready}/${servers.length} 已就绪`;
+      if (wsVal) wsVal.textContent = `${ready}/${servers.length} 就绪`;
+      listEl.innerHTML = servers.map(s => `
+        <div class="s-ext-card">
+          <div class="s-ext-top">
+            <div class="s-row-info">
+              <div class="s-ext-title-line">
+                <span class="s-row-title">${esc(s.name)}</span>
+                <span class="s-ext-pill ${s.installed ? 'ok' : 'muted'}">${s.installed ? '已就绪' : '未安装'}</span>
+              </div>
+              <div class="s-row-sub s-ext-mono">${esc(s.installed ? s.path : s.installCmd)}</div>
+            </div>
+            ${s.installed ? '' : `<button type="button" class="s-pill" data-lsp-copy="${esc(s.installCmd)}">复制安装</button>`}
+          </div>
+        </div>
+      `).join('');
+      listEl.querySelectorAll('[data-lsp-copy]').forEach(b => b.addEventListener('click', () => {
+        uiAction('copy-text', { text: b.dataset.lspCopy });
+        showToast('已复制安装命令');
+      }));
+    } catch {
+      listEl.innerHTML = `<div class="s-empty">LSP 语言服务器将在真机环境中自动扫描</div>`;
+    }
+  }
+
+  async function refreshShizuku() {
+    const tEl = q('#s-shizuku-title');
+    const nEl = q('#s-shizuku-notice');
+    const pEl = q('#s-shizuku-pill');
+    const sw = q('#s-shizuku-sw');
+    const sysVal = q('#s-sys-shizuku-val');
+    if (sw) { sw.classList.toggle('on', shizukuEnabled); sw.setAttribute('aria-checked', String(shizukuEnabled)); }
+    try {
+      const st = await native('shizuku.status');
+      if (tEl) tEl.textContent = st.ready ? 'Shizuku 桥接已就绪' : (st.installed ? '已安装 Shizuku（待配置 rish）' : '未检测到 Shizuku');
+      if (nEl) nEl.textContent = st.notice || '';
+      if (pEl) {
+        pEl.textContent = st.ready ? '已就绪' : (st.installed ? '已安装' : '未安装');
+        pEl.className = 's-ext-pill ' + (st.ready ? 'ok' : (st.installed ? 'info' : 'muted'));
+      }
+      if (sysVal) sysVal.textContent = st.ready ? '已就绪' : (st.installed ? '已安装' : '未安装');
+    } catch {
+      if (tEl) tEl.textContent = '仅在 Android 真机可用';
+    }
+  }
+
   async function refreshEnv() {
     const el = q('#s-env-status');
     const hv = q('#s-home-env-val');
@@ -1317,6 +1564,82 @@ export function createSettingsView(container, {
     appControlQuery = e.currentTarget.value || '';
     renderAppControl();
   });
+  q('#s-skill-reload')?.addEventListener('click', async () => {
+    try {
+      extensions.invalidate?.();
+      await extensions.load();
+      await refreshExtensions();
+      showToast('已手动重载所有 Skill 与扩展');
+    } catch (err) { showToast(err?.message || '重载失败'); }
+  });
+  q('#s-autopip-sw')?.addEventListener('click', () => {
+    autoPipOn = !autoPipOn;
+    try { localStorage.setItem('inkvoy-auto-pip', autoPipOn ? '1' : '0'); } catch {}
+    syncAutoPip();
+    uiAction('auto-pip', { enabled: autoPipOn });
+    showToast(autoPipOn ? '已开启切出自动小窗' : '已关闭自动小窗');
+  });
+  q('#s-enter-pip-now')?.addEventListener('click', () => uiAction('enter-pip'));
+
+  // Search API config bindings
+  q('#s-search-provider')?.addEventListener('change', e => {
+    const val = e.currentTarget.value;
+    const epWrap = q('#s-search-ep-wrap');
+    if (epWrap) epWrap.hidden = (val !== 'custom' && val !== 'deepseek');
+  });
+  q('#s-search-save')?.addEventListener('click', () => {
+    const provider = q('#s-search-provider')?.value || 'deepseek';
+    const apiKey = q('#s-search-key')?.value.trim() || '';
+    const endpoint = q('#s-search-ep')?.value.trim() || '';
+    providers.setSearchConfig?.({ provider, apiKey, endpoint });
+    renderSearchConfig();
+    showToast('已保存联网搜索 API 配置');
+  });
+  q('#s-search-test')?.addEventListener('click', async () => {
+    const provider = q('#s-search-provider')?.value || 'deepseek';
+    const apiKey = q('#s-search-key')?.value.trim() || '';
+    const endpoint = q('#s-search-ep')?.value.trim() || '';
+    showToast('正在测试搜索接口…');
+    try {
+      const res = await providers.search('test-' + Date.now(), 'Inkvoy Android', '', { provider, apiKey, endpoint });
+      if (res && Array.isArray(res.results)) showToast(`测试成功：返回 ${res.results.length} 条结果`);
+      else showToast('请先填写有效的搜索 API 密钥');
+    } catch (err) { showToast('测试失败：' + (err?.message || '请检查密钥或网络')); }
+  });
+
+  // Memory bindings
+  q('#s-profile-save')?.addEventListener('click', () => {
+    memory?.setAgentProfile?.(q('#s-agent-profile')?.value || '');
+    showToast('已保存 Agent 指令');
+  });
+  q('#s-profile-reset')?.addEventListener('click', () => {
+    memory?.resetAgentProfile?.();
+    renderMemory();
+    showToast('已重置为默认模板');
+  });
+  q('#s-mem-add')?.addEventListener('click', () => {
+    const inp = q('#s-mem-input');
+    const text = inp?.value.trim() || '';
+    if (!text) { showToast('请输入记忆内容'); return; }
+    try {
+      memory?.add?.(text);
+      inp.value = '';
+      renderMemory();
+      showToast('已添加记忆');
+    } catch (err) { showToast(err?.message || '添加失败'); }
+  });
+
+  // LSP & Shizuku bindings
+  q('#s-lsp-refresh')?.addEventListener('click', () => { void refreshLsp(); showToast('正在重新扫描 LSP…'); });
+  q('#s-shizuku-open')?.addEventListener('click', () => uiAction('open-shizuku'));
+  q('#s-shizuku-refresh')?.addEventListener('click', () => { void refreshShizuku(); showToast('已刷新 Shizuku 状态'); });
+  q('#s-shizuku-sw')?.addEventListener('click', () => {
+    shizukuEnabled = !shizukuEnabled;
+    try { localStorage.setItem('inkvoy-shizuku-enabled', shizukuEnabled ? '1' : '0'); } catch {}
+    void refreshShizuku();
+    showToast(shizukuEnabled ? '已启用 Shizuku Shell 增强' : '已关闭 Shizuku 增强');
+  });
+
   q('#s-ac-clear')?.addEventListener('click', async () => {
     try {
       const res = await native('device.configure', { packages: [] });
@@ -1372,6 +1695,9 @@ export function createSettingsView(container, {
   renderProviders();
   renderBridge();
   syncThemeSeg();
+  renderSearchConfig();
+  renderMemory();
+  syncAutoPip();
 
   return {
     refreshAll() {
@@ -1380,7 +1706,12 @@ export function createSettingsView(container, {
       syncThemeSeg();
       if (activeView === 'models') void refreshAccounts();
       syncCreatorMode();
+      renderSearchConfig();
+      renderMemory();
+      syncAutoPip();
       if (activeView === 'extensions') { void refreshExtensions(); void refreshAppControlStatusOnly(); }
+      if (activeView === 'lsp') void refreshLsp();
+      if (activeView === 'shizuku') void refreshShizuku();
       if (activeView === 'system') void refreshAppControlStatusOnly();
       if (activeView === 'appcontrol') void refreshAppControl();
       if (activeView === 'workspace') {
@@ -1392,6 +1723,7 @@ export function createSettingsView(container, {
     renderBridge,
     renderProviders,
     syncCreatorMode,
+    renderMemory,
     setTab: openView,
     openView
   };

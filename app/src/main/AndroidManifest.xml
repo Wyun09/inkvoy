@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.deepseekbridge" android:versionCode="45" android:versionName="1.1.5">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.github.deepseekbridge" android:versionCode="46" android:versionName="1.1.6">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
     <queries><intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent></queries>
     <uses-permission android:name="android.permission.INTERNET" />
@@ -12,7 +12,9 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <application android:name=".StudioApplication" android:label="Inkvoy" android:requestLegacyExternalStorage="true" android:extractNativeLibs="true" android:theme="@style/AppTheme" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:allowBackup="false" android:fullBackupContent="false" android:usesCleartextTraffic="true" android:supportsRtl="true">
-        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:configChanges="orientation|screenSize|keyboardHidden|uiMode" android:windowSoftInputMode="adjustResize">
+        <activity android:name=".MainActivity"
+            android:supportsPictureInPicture="true"
+            android:resizeableActivity="true" android:exported="true" android:launchMode="singleTask" android:configChanges="orientation|screenSize|keyboardHidden|uiMode" android:windowSoftInputMode="adjustResize">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity>
         <service android:name=".AppControlService" android:label="@string/app_control_name" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true">

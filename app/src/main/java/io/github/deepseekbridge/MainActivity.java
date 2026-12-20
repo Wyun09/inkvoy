@@ -263,6 +263,10 @@ public final class MainActivity extends Activity {
         if (!available()) return;
         if(action.equals("fullscreen")){DisplayMode.fullscreen(this,argument.optBoolean("enabled",true));service.runtime.publishUi();return;}
         if(action.equals("accessibility-settings")){AccessSettings.request(this,action);return;}
+        if(action.equals("auto-pip")){getSharedPreferences("studio-display",MODE_PRIVATE).edit().putBoolean("autoPip",argument.optBoolean("enabled",false)).apply();return;}
+        if(action.equals("enter-pip")){enterMiniWindow();return;}
+        if(action.equals("open-shizuku")){try{Intent si=getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api");if(si!=null)startActivity(si);else startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://shizuku.rikka.app/")));}catch(Exception e){service.runtime.toast("请安装 Shizuku 应用");}return;}
+        if(action.equals("import-image")){importProject=argument.optString("project");Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);try{startActivityForResult(picker,21);}catch(ActivityNotFoundException e){service.runtime.toast("系统图片选择器不可用");}return;}
         if(action.equals("onboarding-finish")){getSharedPreferences("studio-first-use",MODE_PRIVATE).edit().putBoolean("done",true).apply();return;}
         if(action.equals("onboarding-step")){int step=argument.optInt("step");if(step>=0&&step<4)getSharedPreferences("studio-first-use",MODE_PRIVATE).edit().putInt("step",step).apply();return;}
         if(action.equals("orientation")){try{DisplayMode.set(this,argument.optString("mode"));service.runtime.publishUi();}catch(IllegalArgumentException e){service.runtime.toast("不支持的屏幕方向");service.runtime.publishUi();}return;}
@@ -419,4 +423,28 @@ public final class MainActivity extends Activity {
         if (bound) unbindService(connection);
         super.onDestroy();
     }
+
+    private void enterMiniWindow() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            try {
+                android.app.PictureInPictureParams params = new android.app.PictureInPictureParams.Builder()
+                        .setAspectRatio(new android.util.Rational(9, 16))
+                        .build();
+                enterPictureInPictureMode(params);
+            } catch (Exception e) {
+                if (available()) service.runtime.toast("当前系统不支持画中画小窗");
+            }
+        } else if (available()) {
+            service.runtime.toast("画中画小窗需要 Android 8.0 及以上");
+        }
+    }
+
+    @Override
+    protected void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        if (Build.VERSION.SDK_INT >= 26 && getSharedPreferences("studio-display", MODE_PRIVATE).getBoolean("autoPip", false)) {
+            enterMiniWindow();
+        }
+    }
+
 }
