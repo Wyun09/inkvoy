@@ -95,7 +95,7 @@ public final class BridgeRuntime implements LoopbackServer.Dispatcher {
     }
     private void createEngine() {
         engineEpoch++;
-        engine = new WebView(browserContext);
+        engine = new WebView(browserContext); NetworkSettings.reapplyWebViewProxyAsync();
         keepRenderer(engine);
         engine.getSettings().setJavaScriptEnabled(true);
         engine.getSettings().setDomStorageEnabled(true);

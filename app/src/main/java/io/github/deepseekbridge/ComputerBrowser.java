@@ -56,7 +56,7 @@ public final class ComputerBrowser {
     public FrameLayout surface(){
         if(surface!=null)return surface;
         surface=new FrameLayout(activityContext);surface.setBackgroundColor(Color.TRANSPARENT);
-        web=new PageWebView(activityContext);WebSettings s=web.getSettings();
+        web=new PageWebView(activityContext);NetworkSettings.reapplyWebViewProxyAsync();WebSettings s=web.getSettings();
         s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);
         s.setUseWideViewPort(true);s.setLoadWithOverviewMode(true);s.setSupportZoom(true);s.setBuiltInZoomControls(true);s.setDisplayZoomControls(false);s.setSupportMultipleWindows(false);
         configureDesktop();
@@ -112,7 +112,13 @@ public final class ComputerBrowser {
                         String reason=conn.getResponseMessage();
                         if(reason==null||reason.isEmpty())reason="OK";
                         return new WebResourceResponse(mime,enc,code,reason,respHeaders,body);
-                    }catch(Exception ignored){return null;}
+                    }catch(Exception err){
+                        if(request.isForMainFrame()){
+                            String msg="<html><body style='font-family:sans-serif;padding:24px;color:#111'><h3>代理连接失败</h3><p>"+String.valueOf(err.getMessage())+"</p><p style='color:#666;font-size:13px'>请检查设置 → 代理与分流中的 S5 主机、端口与认证，并确认 VPN 客户端已开启本地/局域网代理端口。</p></body></html>";
+                            return new WebResourceResponse("text/html","UTF-8",502,"Bad Gateway",java.util.Collections.emptyMap(),new java.io.ByteArrayInputStream(msg.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                        }
+                        return null;
+                    }
                 }
                 return null;
             }

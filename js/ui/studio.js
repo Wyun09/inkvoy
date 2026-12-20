@@ -127,43 +127,122 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
         </div>
         <div class="composer-wrap" id="composer-wrap">
           <button type="button" class="scroll-bottom-btn" id="btn-scroll-bottom" hidden aria-label="回到底部">${svgIcon('arrowDown', 'ic sm')}</button>
-          <div class="tool-popover" id="tools-sheet" role="menu">
-            <button type="button" class="tool-pop-item selected" id="toggle-agent">${svgIcon('layers', 'ic sm')}<span>Agent 模式</span><span class="micro-switch"></span></button>
-            <button type="button" class="tool-pop-item" id="toggle-thinking">${svgIcon('wave', 'ic sm')}<span>深度思考</span><span class="micro-switch"></span></button>
-            <div class="effort-row" id="effort-picker" role="group" aria-label="思考强度">
-              <span class="effort-label">思考强度</span>
-              <div class="effort-pills">
-                <button type="button" class="effort-chip" data-effort="none">关</button>
-                <button type="button" class="effort-chip" data-effort="low">低</button>
-                <button type="button" class="effort-chip" data-effort="medium">中</button>
-                <button type="button" class="effort-chip" data-effort="high">高</button>
-              </div>
+          <div class="tool-popover is-multilevel" id="tools-sheet" role="menu">
+            <!-- LEVEL 1: 主菜单 -->
+            <div class="menu-pane active" data-mpane="root">
+              <button type="button" class="tool-pop-item is-nav" data-mgo="add">
+                ${svgIcon('paperclip', 'ic sm')}
+                <span>添加与快捷指令</span>
+                <span class="menu-chev">${svgIcon('chevronRight', 'ic xs')}</span>
+              </button>
+              <button type="button" class="tool-pop-item is-nav" data-mgo="modes">
+                ${svgIcon('layers', 'ic sm')}
+                <span>模式与思考</span>
+                <span class="menu-val" id="m-modes-val">Agent</span>
+                <span class="menu-chev">${svgIcon('chevronRight', 'ic xs')}</span>
+              </button>
+              <button type="button" class="tool-pop-item is-nav" data-mgo="tools">
+                ${svgIcon('terminal', 'ic sm')}
+                <span>工作区与浏览器</span>
+                <span class="menu-chev">${svgIcon('chevronRight', 'ic xs')}</span>
+              </button>
+              <button type="button" class="tool-pop-item is-nav" data-mgo="session">
+                ${svgIcon('refresh', 'ic sm')}
+                <span>会话与上下文</span>
+                <span class="ctx-badge-pct" id="m-ctx-root-pct">0%</span>
+                <span class="menu-chev">${svgIcon('chevronRight', 'ic xs')}</span>
+              </button>
             </div>
-            <button type="button" class="tool-pop-item" id="sheet-search">${svgIcon('search', 'ic sm')}<span>联网搜索</span><span class="ctx-badge-pct" id="pop-search-tag">原生</span><span class="micro-switch"></span></button>
-            <button type="button" class="tool-pop-item" id="toggle-creator">${svgIcon('spark', 'ic sm')}<span>创造模式</span><span class="ctx-badge-pct">MCP/Skill</span><span class="micro-switch"></span></button>
-            <button type="button" class="tool-pop-item" id="toggle-approval">${svgIcon('shield', 'ic sm')}<span>高危命令审核</span><span class="ctx-badge-pct" id="pop-approval-tag">审核</span><span class="micro-switch"></span></button>
-            <div class="tool-pop-sep"></div>
-            <button type="button" class="tool-pop-item" id="btn-attach">${svgIcon('paperclip', 'ic sm')}<span>导入文件</span></button>
-            <button type="button" class="tool-pop-item" id="btn-attach-img">${svgIcon('fileImage', 'ic sm')}<span>导入图片</span></button>
-            <button type="button" class="tool-pop-item" id="sheet-browser">${svgIcon('globe', 'ic sm')}<span>DeepSeek 浏览器</span></button>
-            <button type="button" class="tool-pop-item" id="sheet-computer">${svgIcon('eye', 'ic sm')}<span>虚拟桌面 / 预览</span></button>
-            <button type="button" class="tool-pop-item" id="sheet-compact">${svgIcon('refresh', 'ic sm')}<span>上下文管理</span><span class="ctx-badge-pct" id="pop-ctx-pct">0%</span></button>
-            <button type="button" class="tool-pop-item" id="sheet-files">${svgIcon('folder', 'ic sm')}<span>文件管理</span></button>
-            <button type="button" class="tool-pop-item" id="sheet-terminal">${svgIcon('terminal', 'ic sm')}<span>本机终端</span></button>
-            <button type="button" class="tool-pop-item" id="sheet-export-md">${svgIcon('download', 'ic sm')}<span>导出对话 Markdown</span></button>
+
+            <!-- LEVEL 2A: 添加与快捷指令 -->
+            <div class="menu-pane" data-mpane="add">
+              <button type="button" class="menu-back-head" data-mback="root">
+                ${svgIcon('arrowLeft', 'ic xs')}<span>添加与快捷指令</span>
+              </button>
+              <button type="button" class="tool-pop-item" id="btn-attach">${svgIcon('paperclip', 'ic sm')}<span>导入文件</span></button>
+              <button type="button" class="tool-pop-item" id="btn-attach-img">${svgIcon('fileImage', 'ic sm')}<span>导入图片</span></button>
+              <button type="button" class="tool-pop-item" id="menu-open-slash">${svgIcon('spark', 'ic sm')}<span>斜杠快捷指令</span><span class="menu-val">/</span></button>
+            </div>
+
+            <!-- LEVEL 2B: 模式与思考 -->
+            <div class="menu-pane" data-mpane="modes">
+              <button type="button" class="menu-back-head" data-mback="root">
+                ${svgIcon('arrowLeft', 'ic xs')}<span>模式与思考</span>
+              </button>
+              <button type="button" class="tool-pop-item selected" id="toggle-agent">${svgIcon('layers', 'ic sm')}<span>Agent 模式</span><span class="micro-switch"></span></button>
+              <button type="button" class="tool-pop-item" id="toggle-thinking">${svgIcon('wave', 'ic sm')}<span>深度思考</span><span class="micro-switch"></span></button>
+              <button type="button" class="tool-pop-item is-nav" data-mgo="effort">
+                ${svgIcon('sliders', 'ic sm')}
+                <span>思考强度</span>
+                <span class="menu-val" id="m-effort-val">关</span>
+                <span class="menu-chev">${svgIcon('chevronRight', 'ic xs')}</span>
+              </button>
+              <button type="button" class="tool-pop-item" id="sheet-search">${svgIcon('search', 'ic sm')}<span>联网搜索</span><span class="ctx-badge-pct" id="pop-search-tag">原生</span><span class="micro-switch"></span></button>
+              <button type="button" class="tool-pop-item" id="toggle-creator">${svgIcon('spark', 'ic sm')}<span>创造模式</span><span class="ctx-badge-pct">MCP/Skill</span><span class="micro-switch"></span></button>
+              <button type="button" class="tool-pop-item is-nav" data-mgo="approval">
+                ${svgIcon('shield', 'ic sm')}
+                <span>命令审核策略</span>
+                <span class="menu-val" id="pop-approval-tag">审核</span>
+                <span class="menu-chev">${svgIcon('chevronRight', 'ic xs')}</span>
+              </button>
+            </div>
+
+            <!-- LEVEL 2C: 工作区与浏览器 -->
+            <div class="menu-pane" data-mpane="tools">
+              <button type="button" class="menu-back-head" data-mback="root">
+                ${svgIcon('arrowLeft', 'ic xs')}<span>工作区与浏览器</span>
+              </button>
+              <button type="button" class="tool-pop-item" id="sheet-terminal">${svgIcon('terminal', 'ic sm')}<span>本机终端</span></button>
+              <button type="button" class="tool-pop-item" id="sheet-files">${svgIcon('folder', 'ic sm')}<span>文件管理</span></button>
+              <button type="button" class="tool-pop-item" id="sheet-computer">${svgIcon('eye', 'ic sm')}<span>虚拟桌面 / 预览</span></button>
+              <button type="button" class="tool-pop-item" id="sheet-browser">${svgIcon('globe', 'ic sm')}<span>DeepSeek 浏览器</span></button>
+            </div>
+
+            <!-- LEVEL 2D: 会话与上下文 -->
+            <div class="menu-pane" data-mpane="session">
+              <button type="button" class="menu-back-head" data-mback="root">
+                ${svgIcon('arrowLeft', 'ic xs')}<span>会话与上下文</span>
+              </button>
+              <button type="button" class="tool-pop-item" id="sheet-compact">${svgIcon('refresh', 'ic sm')}<span>上下文管理</span><span class="ctx-badge-pct" id="pop-ctx-pct">0%</span></button>
+              <button type="button" class="tool-pop-item" id="sheet-export-md">${svgIcon('download', 'ic sm')}<span>导出对话 Markdown</span></button>
+            </div>
+
+            <!-- LEVEL 3A: 思考强度 -->
+            <div class="menu-pane" data-mpane="effort" id="effort-picker" role="group" aria-label="思考强度">
+              <button type="button" class="menu-back-head" data-mback="modes">
+                ${svgIcon('arrowLeft', 'ic xs')}<span>思考强度</span>
+              </button>
+              <button type="button" class="tool-pop-item effort-chip" data-effort="none"><span>关闭思考</span><span class="menu-check">${svgIcon('check', 'ic xs')}</span></button>
+              <button type="button" class="tool-pop-item effort-chip" data-effort="low"><span>低强度（更快）</span><span class="menu-check">${svgIcon('check', 'ic xs')}</span></button>
+              <button type="button" class="tool-pop-item effort-chip" data-effort="medium"><span>中强度（均衡）</span><span class="menu-check">${svgIcon('check', 'ic xs')}</span></button>
+              <button type="button" class="tool-pop-item effort-chip" data-effort="high"><span>高强度（深度推理）</span><span class="menu-check">${svgIcon('check', 'ic xs')}</span></button>
+            </div>
+
+            <!-- LEVEL 3B: 命令审核策略 -->
+            <div class="menu-pane" data-mpane="approval">
+              <button type="button" class="menu-back-head" data-mback="modes">
+                ${svgIcon('arrowLeft', 'ic xs')}<span>命令审核策略</span>
+              </button>
+              <button type="button" class="tool-pop-item approval-opt" data-approval="confirm">
+                <span>高危命令审核</span>
+                <span class="menu-check">${svgIcon('check', 'ic xs')}</span>
+              </button>
+              <button type="button" class="tool-pop-item approval-opt" data-approval="auto">
+                <span>免审核极速模式</span>
+                <span class="menu-check">${svgIcon('check', 'ic xs')}</span>
+              </button>
+            </div>
           </div>
           <div class="at-popover" id="at-menu" role="listbox" hidden></div>
           <div class="slash-popover" id="slash-menu" role="listbox" hidden></div>
-          <form class="composer-box is-v2" id="chat-form">
+          <form class="composer-box is-gemini" id="chat-form">
             <div class="composer-chips" id="composer-chips" hidden></div>
-            <textarea class="composer-input" id="chat-input" rows="1" placeholder="" aria-label="输入消息"></textarea>
-            <div class="composer-bar-foot">
-              <div class="composer-foot-left">
-                <button type="button" class="composer-lead-btn" id="btn-tools-sheet" aria-label="工具与模式">${svgIcon('plus', 'ic sm')}</button>
-                <div class="composer-mode-pills" id="composer-mode-pills"></div>
-              </div>
+            <div class="composer-row">
+              <button type="button" class="composer-lead-btn" id="btn-tools-sheet" aria-label="工具与模式">${svgIcon('plus', 'ic sm')}</button>
+              <textarea class="composer-input" id="chat-input" rows="1" placeholder="" aria-label="输入消息"></textarea>
               <button type="submit" class="send-btn" id="btn-send" aria-label="发送">${svgIcon('send', 'ic sm')}</button>
             </div>
+            <div class="composer-mode-pills" id="composer-mode-pills" hidden></div>
           </form>
         </div>
       </section>
@@ -481,13 +560,11 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
         tokPill.textContent = displayTok >= 1000 ? `${(displayTok / 1000).toFixed(1)}k tok` : `${displayTok} tok`;
       }
     }
-    const approvalBtn = $('toggle-approval');
-    if (approvalBtn) {
-      const isConfirm = loadPrefs().commandApprovalMode === 'confirm';
-      approvalBtn.classList.toggle('selected', isConfirm);
-      approvalBtn.querySelector('.micro-switch')?.classList.toggle('on', isConfirm);
-      if ($('pop-approval-tag')) $('pop-approval-tag').textContent = isConfirm ? '审核' : '免审';
-    }
+    const isConfirm = loadPrefs().commandApprovalMode === 'confirm';
+    if ($('pop-approval-tag')) $('pop-approval-tag').textContent = isConfirm ? '审核' : '免审';
+    root.querySelectorAll('.approval-opt[data-approval]').forEach((b) => {
+      b.classList.toggle('selected', b.dataset.approval === (isConfirm ? 'confirm' : 'auto'));
+    });
 
     const sendBtn = $('btn-send');
     sendBtn.classList.toggle('is-stop', isActive);
@@ -518,6 +595,9 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
     const quickLbl = $('effort-quick-label');
     if (quickLbl) quickLbl.textContent = `思考: ${effortLabels[curEffort] || curEffort}`;
     $('btn-effort-quick')?.classList.toggle('is-active', curEffort !== 'none' && curEffort !== 'off');
+    if ($('m-effort-val')) $('m-effort-val').textContent = effortLabels[curEffort] || '关';
+    if ($('m-modes-val')) $('m-modes-val').textContent = s?.settings?.agent === false ? '纯对话' : (curEffort !== 'none' && curEffort !== 'off' ? '思考' : 'Agent');
+    if ($('m-ctx-root-pct') && $('pop-ctx-pct')) $('m-ctx-root-pct').textContent = $('pop-ctx-pct').textContent;
     root.querySelectorAll('#effort-picker .effort-chip').forEach((chip) => {
       chip.classList.toggle('selected', chip.dataset.effort === curEffort);
     });
@@ -769,10 +849,46 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
     uiAct('theme', { dark });
   });
 
+  const showToolPane = (paneId, isBack = false) => {
+    const sheet = $('tools-sheet');
+    if (!sheet) return;
+    sheet.querySelectorAll('.menu-pane').forEach((pane) => {
+      const active = pane.dataset.mpane === paneId;
+      pane.classList.remove('is-in-next', 'is-in-back');
+      pane.classList.toggle('active', active);
+      if (active) {
+        void pane.offsetWidth;
+        pane.classList.add(isBack ? 'is-in-back' : 'is-in-next');
+      }
+    });
+  };
   const closeToolPop = () => {
     $('tools-sheet').classList.remove('is-open');
     $('btn-tools-sheet').classList.remove('is-open');
+    setTimeout(() => {
+      if (!$('tools-sheet').classList.contains('is-open')) showToolPane('root', true);
+    }, 180);
   };
+  $('tools-sheet')?.addEventListener('click', (e) => {
+    const go = e.target.closest('[data-mgo]');
+    if (go) { e.stopPropagation(); showToolPane(go.dataset.mgo, false); return; }
+    const back = e.target.closest('[data-mback]');
+    if (back) { e.stopPropagation(); showToolPane(back.dataset.mback, true); return; }
+    const appr = e.target.closest('.approval-opt[data-approval]');
+    if (appr) {
+      e.stopPropagation();
+      const mode = appr.dataset.approval;
+      savePrefs({ commandApprovalMode: mode });
+      render(client.snapshot());
+      toast(mode === 'confirm' ? '已开启高危命令审核模式' : '已切换为免审核极速模式');
+      return;
+    }
+  });
+  $('menu-open-slash')?.addEventListener('click', () => {
+    closeToolPop();
+    renderSlashMenu('');
+    chatInputEl?.focus();
+  });
   $('btn-tools-sheet').addEventListener('click', (e) => {
     e.stopPropagation();
     const open = !$('tools-sheet').classList.contains('is-open');
@@ -1331,7 +1447,12 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
     renderSlashMenu('');
     chatInputEl?.focus();
   });
+  const syncComposerHasText = () => {
+    const has = Boolean((chatInputEl?.value || '').trim());
+    $('chat-form')?.classList.toggle('has-text', has);
+  };
   chatInputEl?.addEventListener('input', () => {
+    syncComposerHasText();
     const val = chatInputEl.value || '';
     if (val.startsWith('/') && !val.includes(' ') && !val.includes('\n')) {
       renderSlashMenu(val);

@@ -3,7 +3,13 @@ package io.github.deepseekbridge;
 import android.content.*;
 import android.net.ConnectivityManager;
 import android.net.NetworkCapabilities;
+import android.os.Handler;
+import android.os.Looper;
+import android.webkit.WebView;
 import org.json.*;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.net.*;
 import java.io.*;
 import java.util.*;
@@ -18,6 +24,9 @@ import java.util.concurrent.*;
 public final class NetworkSettings {
     private static volatile Context application;
     private static volatile boolean webViewProxyApplied = false;
+    private static volatile String webViewProxyMode = "none";
+    private static volatile String webViewProxyError = "";
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final ExecutorService dnsWorkers = Executors.newFixedThreadPool(2, r -> {
         Thread t = new Thread(r, "studio-dns-check");
         t.setDaemon(true);
@@ -27,6 +36,12 @@ public final class NetworkSettings {
     static void install(Context context) {
         application = context.getApplicationContext();
         applyProxyState(application);
+    }
+
+    static void reapplyWebViewProxyAsync() {
+        final Context c = application;
+        if (c == null) return;
+        MAIN.post(() -> applyProxyState(c));
     }
 
     static SharedPreferences prefs(Context context) {
@@ -53,7 +68,9 @@ public final class NetworkSettings {
                 .put("aiDirect", aiDirect)
                 .put("browserProxy", browserProxy)
                 .put("relayPort", LocalSocksRelay.currentPort())
-                .put("webViewProxyApplied", webViewProxyApplied);
+                .put("webViewProxyApplied", webViewProxyApplied)
+                .put("webViewProxyMode", webViewProxyMode)
+                .put("webViewProxyError", webViewProxyError);
     }
 
     static JSONObject configure(Context context, JSONObject a) throws Exception {
@@ -93,6 +110,8 @@ public final class NetworkSettings {
         if (p == null) {
             LocalSocksRelay.stop();
             webViewProxyApplied = false;
+            webViewProxyMode = "none";
+            webViewProxyError = "";
             return;
         }
         String mode = p.getString("mode", "system");
@@ -107,45 +126,66 @@ public final class NetworkSettings {
             try {
                 int relayPort = LocalSocksRelay.ensureStarted(host, port, user, pass);
                 if (browserProxy) {
-                    webViewProxyApplied = applyWebViewProxy("http://127.0.0.1:" + relayPort, aiDirect);
+                    applyWebViewProxyOnMain("http://127.0.0.1:" + relayPort, aiDirect);
                 } else {
-                    clearWebViewProxy();
-                    webViewProxyApplied = false;
+                    clearWebViewProxyOnMain();
                 }
-            } catch (Exception ignored) {
+            } catch (Exception e) {
                 webViewProxyApplied = false;
+                webViewProxyMode = "error";
+                webViewProxyError = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
             }
         } else if ("http_proxy".equals(mode) && port > 0 && !host.isEmpty()) {
             LocalSocksRelay.stop();
             if (browserProxy) {
-                webViewProxyApplied = applyWebViewProxy("http://" + host + ":" + port, aiDirect);
+                applyWebViewProxyOnMain("http://" + host + ":" + port, aiDirect);
             } else {
-                clearWebViewProxy();
-                webViewProxyApplied = false;
+                clearWebViewProxyOnMain();
             }
         } else {
             LocalSocksRelay.stop();
-            clearWebViewProxy();
-            webViewProxyApplied = false;
+            clearWebViewProxyOnMain();
         }
     }
 
-    /**
-     * Attempts to configure Android Chromium WebView proxy via support_lib_boundary reflection
-     * so built-in ComputerBrowser gets full GET/POST/WebSocket proxy tunneling while bypassing
-     * localhost and mainland AI domains (DeepSeek). Falls back gracefully if unavailable.
-     */
-    private static boolean applyWebViewProxy(String proxyRule, boolean aiDirect) {
+    private static void runOnMainSync(Runnable task) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            task.run();
+            return;
+        }
+        CountDownLatch latch = new CountDownLatch(1);
+        MAIN.post(() -> {
+            try {
+                task.run();
+            } finally {
+                latch.countDown();
+            }
+        });
+        try {
+            latch.await(2000, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException ignored) {}
+    }
+
+    private static ClassLoader getWebViewClassLoader() {
         try {
             Class<?> factoryCls = Class.forName("android.webkit.WebViewFactory");
-            java.lang.reflect.Method getProvider = factoryCls.getDeclaredMethod("getProvider");
+            Method getProvider = factoryCls.getDeclaredMethod("getProvider");
             getProvider.setAccessible(true);
             Object provider = getProvider.invoke(null);
-            if (provider == null) return false;
-            java.lang.reflect.Method getStatics = provider.getClass().getMethod("getStatics");
-            Object statics = getStatics.invoke(provider);
-            if (statics == null) return false;
+            if (provider != null && provider.getClass().getClassLoader() != null) {
+                return provider.getClass().getClassLoader();
+            }
+        } catch (Throwable ignored) {}
+        return WebView.class.getClassLoader();
+    }
 
+    /**
+     * Applies Chromium WebView native proxy override on the UI thread via AwProxyController
+     * (and SupportLibReflectionUtil boundary fallback). Routes ALL WebView traffic (GET/POST/WS/HTTP2)
+     * through the local HTTP->SOCKS5 relay while bypassing localhost and mainland AI domains.
+     */
+    private static void applyWebViewProxyOnMain(String proxyRule, boolean aiDirect) {
+        runOnMainSync(() -> {
             List<String> bypass = new ArrayList<>();
             bypass.add("localhost");
             bypass.add("127.0.0.1");
@@ -159,34 +199,117 @@ public final class NetworkSettings {
             }
             String[][] rules = new String[][]{new String[]{"*", proxyRule}};
             String[] bypassArr = bypass.toArray(new String[0]);
+            Executor exec = Runnable::run;
+            Runnable done = () -> {};
 
-            // Try Chromium WebViewProxyController boundary if present
-            for (java.lang.reflect.Method m : provider.getClass().getMethods()) {
-                if ("setProxyOverride".equals(m.getName()) && m.getParameterTypes().length >= 2) {
-                    m.invoke(provider, rules, bypassArr);
-                    return true;
-                }
-            }
-            return false;
-        } catch (Throwable ignored) {
-            return false;
-        }
-    }
+            ClassLoader cl = getWebViewClassLoader();
+            String lastErr = "";
 
-    private static void clearWebViewProxy() {
-        try {
-            Class<?> factoryCls = Class.forName("android.webkit.WebViewFactory");
-            java.lang.reflect.Method getProvider = factoryCls.getDeclaredMethod("getProvider");
-            getProvider.setAccessible(true);
-            Object provider = getProvider.invoke(null);
-            if (provider == null) return;
-            for (java.lang.reflect.Method m : provider.getClass().getMethods()) {
-                if ("clearProxyOverride".equals(m.getName()) && m.getParameterTypes().length == 0) {
-                    m.invoke(provider);
+            // Strategy 1: Direct Chromium AwProxyController (works on Android 10–15 WebView)
+            try {
+                Class<?> awCls = cl.loadClass("org.chromium.android_webview.AwProxyController");
+                Object ctrl = awCls.getDeclaredConstructor().newInstance();
+                if (invokeSetProxyOverride(ctrl, rules, bypassArr, done, exec)) {
+                    webViewProxyApplied = true;
+                    webViewProxyMode = "chromium_aw";
+                    webViewProxyError = "";
                     return;
                 }
+            } catch (Throwable t) {
+                lastErr = t.getClass().getSimpleName() + ": " + t.getMessage();
             }
-        } catch (Throwable ignored) {}
+
+            // Strategy 2: SupportLibReflectionUtil -> getProxyController()
+            try {
+                Class<?> utilCls = cl.loadClass("org.chromium.support_lib_glue.SupportLibReflectionUtil");
+                Method createFactory = utilCls.getDeclaredMethod("createWebViewProviderFactory");
+                createFactory.setAccessible(true);
+                InvocationHandler factoryHandler = (InvocationHandler) createFactory.invoke(null);
+                if (factoryHandler != null) {
+                    Object proxyCtrlHandler = invokeBoundary(factoryHandler, "getProxyController");
+                    if (proxyCtrlHandler instanceof InvocationHandler) {
+                        if (invokeBoundarySetProxy((InvocationHandler) proxyCtrlHandler, rules, bypassArr, done, exec)) {
+                            webViewProxyApplied = true;
+                            webViewProxyMode = "chromium_supportlib";
+                            webViewProxyError = "";
+                            return;
+                        }
+                    }
+                }
+            } catch (Throwable t) {
+                if (lastErr.isEmpty()) lastErr = t.getClass().getSimpleName() + ": " + t.getMessage();
+            }
+
+            // Strategy 3: Fallback to ComputerBrowser.shouldInterceptRequest
+            webViewProxyApplied = false;
+            webViewProxyMode = "intercept_fallback";
+            webViewProxyError = lastErr;
+        });
+    }
+
+    private static boolean invokeSetProxyOverride(Object ctrl, String[][] rules, String[] bypass, Runnable done, Executor exec) throws Exception {
+        for (Method m : ctrl.getClass().getMethods()) {
+            if (!"setProxyOverride".equals(m.getName())) continue;
+            Class<?>[] pt = m.getParameterTypes();
+            if (pt.length == 4 && pt[0] == String[][].class && pt[1] == String[].class) {
+                m.invoke(ctrl, rules, bypass, done, exec);
+                return true;
+            }
+            if (pt.length == 5 && pt[0] == String[][].class && pt[1] == String[].class && pt[4] == boolean.class) {
+                m.invoke(ctrl, rules, bypass, done, exec, false);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static Object invokeBoundary(InvocationHandler handler, String methodName) throws Throwable {
+        Class<?> iface = Proxy.getProxyClass(handler.getClass().getClassLoader());
+        Method dummy = Object.class.getMethod("toString");
+        // Try finding actual method on Chromium boundary interface if available
+        ClassLoader cl = getWebViewClassLoader();
+        Class<?> factoryIface = cl.loadClass("org.chromium.support_lib_boundary.WebViewProviderFactoryBoundaryInterface");
+        Method m = factoryIface.getMethod(methodName);
+        return handler.invoke(null, m, null);
+    }
+
+    private static boolean invokeBoundarySetProxy(InvocationHandler handler, String[][] rules, String[] bypass, Runnable done, Executor exec) throws Throwable {
+        ClassLoader cl = getWebViewClassLoader();
+        Class<?> proxyIface = cl.loadClass("org.chromium.support_lib_boundary.ProxyControllerBoundaryInterface");
+        for (Method m : proxyIface.getMethods()) {
+            if (!"setProxyOverride".equals(m.getName())) continue;
+            Class<?>[] pt = m.getParameterTypes();
+            if (pt.length == 4) {
+                handler.invoke(null, m, new Object[]{rules, bypass, done, exec});
+                return true;
+            }
+            if (pt.length == 5 && pt[4] == boolean.class) {
+                handler.invoke(null, m, new Object[]{rules, bypass, done, exec, false});
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void clearWebViewProxyOnMain() {
+        runOnMainSync(() -> {
+            Executor exec = Runnable::run;
+            Runnable done = () -> {};
+            ClassLoader cl = getWebViewClassLoader();
+            try {
+                Class<?> awCls = cl.loadClass("org.chromium.android_webview.AwProxyController");
+                Object ctrl = awCls.getDeclaredConstructor().newInstance();
+                for (Method m : ctrl.getClass().getMethods()) {
+                    if ("clearProxyOverride".equals(m.getName()) && m.getParameterTypes().length == 2) {
+                        m.invoke(ctrl, done, exec);
+                        break;
+                    }
+                }
+            } catch (Throwable ignored) {}
+            webViewProxyApplied = false;
+            webViewProxyMode = "none";
+            webViewProxyError = "";
+        });
     }
 
     static boolean isLocalHost(String host) {
@@ -236,7 +359,7 @@ public final class NetworkSettings {
             throw new IOException("网络请求仅支持 HTTP/HTTPS");
         }
         if (isLocalHost(url.getHost())) {
-            return (HttpURLConnection) url.openConnection(Proxy.NO_PROXY);
+            return (HttpURLConnection) url.openConnection(java.net.Proxy.NO_PROXY);
         }
         SharedPreferences p = prefs(context);
         if (p == null) return (HttpURLConnection) url.openConnection();
@@ -244,8 +367,7 @@ public final class NetworkSettings {
         String mode = p.getString("mode", "system");
         boolean aiDirect = p.getBoolean("aiDirect", true);
         if (isAiRequest && aiDirect) {
-            // AI requests stay on native direct network to avoid VPN timeout
-            return (HttpURLConnection) url.openConnection(Proxy.NO_PROXY);
+            return (HttpURLConnection) url.openConnection(java.net.Proxy.NO_PROXY);
         }
         String host = p.getString("host", "127.0.0.1");
         int port = p.getInt("port", 0);
@@ -257,12 +379,12 @@ public final class NetworkSettings {
                 } catch (IOException ignored) {}
             }
             if (relayPort > 0) {
-                return (HttpURLConnection) url.openConnection(new Proxy(Proxy.Type.HTTP, new InetSocketAddress("127.0.0.1", relayPort)));
+                return (HttpURLConnection) url.openConnection(new java.net.Proxy(java.net.Proxy.Type.HTTP, new InetSocketAddress("127.0.0.1", relayPort)));
             }
-            return (HttpURLConnection) url.openConnection(new Proxy(Proxy.Type.SOCKS, InetSocketAddress.createUnresolved(host, port)));
+            return (HttpURLConnection) url.openConnection(new java.net.Proxy(java.net.Proxy.Type.SOCKS, InetSocketAddress.createUnresolved(host, port)));
         }
         if ("http_proxy".equals(mode) && port > 0 && !host.isEmpty()) {
-            return (HttpURLConnection) url.openConnection(new Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved(host, port)));
+            return (HttpURLConnection) url.openConnection(new java.net.Proxy(java.net.Proxy.Type.HTTP, InetSocketAddress.createUnresolved(host, port)));
         }
         return (HttpURLConnection) url.openConnection();
     }
@@ -317,6 +439,7 @@ public final class NetworkSettings {
 
     static JSONObject diagnose(Context context) throws Exception {
         if (context == null) context = application;
+        applyProxyState(context);
         JSONObject settings = config(context);
         String mode = settings.optString("mode", "system");
         String host = settings.optString("host", "127.0.0.1");
@@ -344,21 +467,15 @@ public final class NetworkSettings {
             proxyProbe.put("reachable", true).put("elapsedMs", 0).put("message", "当前为系统直连模式");
         }
 
-        boolean vpn = false;
-        if (context != null) {
-            try {
-                ConnectivityManager c = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
-                NetworkCapabilities n = c.getNetworkCapabilities(c.getActiveNetwork());
-                vpn = n != null && n.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
-            } catch (Exception ignored) {}
-        }
-
         boolean ok = proxyProbe.optBoolean("reachable", false);
+        String wvTag = webViewProxyApplied
+                ? "浏览器已走 Chromium 原生代理"
+                : ("intercept_fallback".equals(webViewProxyMode) ? "浏览器已走拦截代理模式" : "浏览器直连");
         String summary;
         if ("system".equals(mode)) {
             summary = "当前未启用应用内代理；直连测试：" + (aiProbe.optBoolean("reachable") ? "正常 (" + aiProbe.optLong("elapsedMs") + "ms)" : "异常");
         } else if (ok) {
-            summary = "代理连通 (" + proxyProbe.optLong("elapsedMs") + "ms) · AI 原生直连"
+            summary = "代理连通 (" + proxyProbe.optLong("elapsedMs") + "ms) · " + wvTag + " · AI 直连"
                     + (aiProbe.optBoolean("reachable") ? "正常 (" + aiProbe.optLong("elapsedMs") + "ms)" : "偏慢");
         } else {
             summary = "代理连接失败：" + proxyProbe.optString("message", "请检查主机/端口/认证");
@@ -370,7 +487,8 @@ public final class NetworkSettings {
                 .put("aiDirect", settings.optBoolean("aiDirect", true))
                 .put("browserProxy", settings.optBoolean("browserProxy", true))
                 .put("relayPort", LocalSocksRelay.currentPort())
-                .put("vpnActiveForApplication", vpn)
+                .put("webViewProxyApplied", webViewProxyApplied)
+                .put("webViewProxyMode", webViewProxyMode)
                 .put("aiProbe", aiProbe)
                 .put("proxyProbe", proxyProbe)
                 .put("message", summary);
@@ -381,7 +499,7 @@ public final class NetworkSettings {
         HttpURLConnection c = null;
         JSONObject result = new JSONObject();
         try {
-            c = (HttpURLConnection) url.openConnection(Proxy.NO_PROXY);
+            c = (HttpURLConnection) url.openConnection(java.net.Proxy.NO_PROXY);
             c.setInstanceFollowRedirects(false);
             c.setConnectTimeout(4500);
             c.setReadTimeout(4500);
