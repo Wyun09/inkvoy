@@ -1150,8 +1150,7 @@ export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy,
         threadEl.innerHTML =
           `<section class="chat-empty home-canvas">` +
           `<div class="home-head">` +
-          `<div class="home-status-pill">${loopSvg}<span>${escapeHtml(statusParts.join(' · '))}</span></div>` +
-          `<div class="home-greet-sub">${escapeHtml(greetSub)}</div>` +
+                    `<div class="home-greet-sub">${escapeHtml(greetSub)}</div>` +
           `<h1 class="home-title">${escapeHtml(greetMain)}</h1>` +
           `</div>` +
           `<div class="home-prompts">` +
@@ -1172,6 +1171,7 @@ export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy,
           `</div>` +
           `</section>`;
         if (pagerEl) pagerEl.hidden = true;
+        setScrollButtonVisible(false);
       }
       return;
     }
