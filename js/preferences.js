@@ -48,7 +48,10 @@ export const BUILTIN_SLASH_COMMANDS = [
   { cmd: '/review', label: '代码审查', desc: '扫描潜在 Bug、边界与安全隐患', prompt: '请审查当前项目的核心代码，按严重程度列出具体的 Bug、边界问题或安全隐患（带文件名和行号），并给出修复方案。' },
   { cmd: '/clean', label: '清理缓存', desc: '运行 inkvoy_clean 释放空间', prompt: '请在终端运行 `inkvoy_clean` 清理临时缓存并告诉我释放后的状态。' },
   { cmd: '/doc', label: '生成 INKVOY.md', desc: '为当前项目创建自动上下文说明', prompt: '请先浏览当前项目结构与构建脚本，然后在项目根目录创建一份精简实用的 `INKVOY.md`，记录项目架构、常用构建命令和注意事项。' },
-  { cmd: '/summary', label: '进度总结', desc: '提炼当前已完成项与下一步', prompt: '请用简洁要点总结我们目前已完成的工作、修改过的关键文件，以及接下来建议处理的事项。' }
+  { cmd: '/summary', label: '进度总结', desc: '提炼当前已完成项与下一步', prompt: '请用简洁要点总结我们目前已完成的工作、修改过的关键文件，以及接下来建议处理的事项。' },
+  { cmd: '/plan', label: '只读规划模式', desc: '切换到 Plan 模式，仅分析规划不改文件', prompt: '/plan', action: 'plan' },
+  { cmd: '/act', label: '执行修改模式', desc: '切换到 Act 模式，允许读写与运行命令', prompt: '/act', action: 'act' },
+  { cmd: '/undo', label: '撤回上轮修改', desc: '恢复上一轮 AI 修改或新建的文件并回退对话', prompt: '/undo', action: 'undo' }
 ];
 
 const DEFAULT_PREFS = {

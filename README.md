@@ -1,33 +1,51 @@
-# Inkvoy 1.2.6 (Refactored)
+# Inkvoy
 
-Android 手机上的本机直连 AI 工作台：极简海洋动效 UI、本机直接运行（无需 586 MB 隔离镜像）、随时暂停即刻继续对话。
+Android 手机上的本机直连 AI 工作台与开发终端（当前版本 **v1.2.7** / `versionCode 57`），无需 Root、无需下载 586 MB 隔离镜像，完整 APK 仅约 1.1 MB。
 
-## v1.2.6 核心重构项
+## 核心特性
 
-1. **本机直连运行环境（告别强制 586 MB 隔离镜像）**
-   - `StudioRuntime.java` 默认采用本机直连模式（优先自动发现 Termux / 本机 Debian shell，回退至 Android 原生 `/system/bin/sh`），直接在工作区执行命令与读写文件，不再强制下载 586 MB 离线 PRoot 镜像。
-   - 若设备已手动安装本机 Debian 根目录，仍自动兼容挂载。
-2. **核心 Bug 彻底修复**
-   - **暂停工具即刻继续对话**：`client.js` 在 `stop()` 时通过 `Promise.race` 立即中断等待、自动补全未完成 `tool_calls` 并解锁会话；`StudioRuntime.java` 改为向进程组发送 `SIGTERM` + 250ms 后 `SIGKILL`，取消等待由 20s 降至 <600ms。
-   - **恢复交互式问答 (`ask_user`)**：`js/ui/questions.js` 直接挂载在活跃输入框上方，不再被旧版隐藏容器遮挡。
-   - **修复对话易崩溃**：彻底移除旧版 220ms 全量重写 `innerHTML` 轮询与双重渲染，改为事件驱动 + `requestAnimationFrame` + 按轮次增量 DOM 更新。
-   - **修复频繁断连/请求错误**：`ProviderGateway.java` 读超时提升至 120s、支持安全 HTTPS 重定向、修复 SSE `[DONE]` 边界解析并标记可重试状态码；`providers.js` 新增指数退避自动重连（1s / 2.5s / 5s）。
-3. **全新极简海洋动效 UI**
-   - 推倒重做单一极简样式 `js/ui/ocean.css`（~27 KB，替代旧版 32 个堆叠 CSS 280 KB）与 10 个清晰前端模块。
-   - 零 Emoji、零霓虹配色、柔和浅/深双色海洋动态背景、全套重绘线性 SVG 图标、执行时自动展开/完成后自动收起的工作流卡片、零依赖轻量语法高亮、对话产物汇总卡片、网站链接富卡片、升级版文件管理（面包屑/搜索/高亮预览/编辑/新建目录/删除）。
-4. **安装包与仓库极致瘦身**
-   - 删除 984 KB 废弃 `companion.png`、168 KB `Geist.ttf`、`highlight.js`（~800 KB）、`motion`、`@radix-ui/colors` 及 15 MB+ 历史截图与过期脚本。
+- **Android 本机直连终端 (`HostToolchain`)**：自动通过 `/system/bin/linker64` 绕过 Android 13+ SELinux 限制，内置 `inkvoy_env`、`inkvoy_install_python`、`inkvoy_install_pkg`、`inkvoy_clean`、`inkvoy_migrate_toolchain` 工具链命令与 TLS 证书注入。
+- **SOCKS5 (S5) / HTTP 代理与智能分流**：内置纯 Java 本地 HTTP→SOCKS5 中继器（`LocalSocksRelay`，支持远程 DNS 与认证），默认 **AI 请求直连大陆网络防超时**，同时 **内置浏览器（Chromium 原生代理接管）与终端工具走代理线路**。
+- **多模型 API 与扩展生态**：兼容 OpenAI 格式接口、DeepSeek 网页/API 原生搜索与多家搜索服务；支持 HTTP / 本地 STDIO MCP 服务与 `SKILL.md` 技能包。
+- **高危命令审核与项目引导**：支持「高危命令审核 / 免审核极速」双模式切换、5 组 AI 角色预设、全局附加提示词及项目根目录 `INKVOY.md` 自动加载。
+- **Android 系统能力集成**：原生 Shizuku 授权、`LSPosed / LSPatch` 状态查看、按应用授权的无障碍操作、横屏自适应分栏与画中画小窗。
+- **简洁交互与动效**：Gemini 风格陶瓷白单行输入框、加号 `+` 一/二/三级推拉菜单、斜杠快捷指令（`/`）、4 种可选动效 Toast、对话导出 Markdown 与官网版本/公告联动。
 
-## 本地构建步骤
+## 目录结构
+
+```text
+app/src/main/
+  java/io/github/deepseekbridge/   # Android 原生运行时、HostToolchain、LocalSocksRelay、NetworkSettings、WebView 与 Shizuku 桥接
+  assets/                          # 打包后的前端资源与 release-notes.json
+js/
+  client.js                        # AI 对话循环、系统提示词、上下文压缩与高危命令审核拦截
+  preferences.js                   # 角色预设、自定义提示词、Toast 风格、审核策略与斜杠指令
+  hub.js                           # 官网公告与版本更新同步
+  ui/                              # studio.js / chat-view.js / settings-view.js / file-manager.js / ocean.css
+scripts/
+  build-apk.sh                     # Linux / Termux / macOS 一键构建并签名 APK
+  build-apk.ps1                    # Windows PowerShell 构建脚本
+  build-assets.mjs                 # esbuild 前端打包脚本
+```
+
+## 构建步骤（Termux / Linux / macOS）
+
+依赖：Node.js、JDK 17+（编译目标 `--release 8`）、Android SDK（含 `build-tools` 与 `android-34/android.jar`）。
 
 ```bash
-# 1. 安装精简后的前端依赖并构建轻量资产
+# 1. 安装前端构建依赖
 npm install
-npm run build:assets
 
-# 2. 运行自动化验证测试
-npm test
-
-# 3. 构建 Android APK（需本地已配置 Android SDK & JDK 17）
-pwsh scripts/build-apk.ps1
+# 2. 编译并签名 APK（建议使用固定签名密钥以便覆盖安装）
+KEYSTORE_PATH=~/inkvoy-release.jks bash scripts/build-apk.sh
 ```
+
+成品位于 `dist/inkvoy-latest.apk`（已签名，且内嵌 `assets/release-notes.json` 供官网自动解析）。
+
+## 版本记录
+
+完整演进记录见 [CHANGELOG.md](CHANGELOG.md)。
+
+## 许可证
+
+项目自有源码采用 [GPL-3.0](LICENSE) 许可，第三方组件声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

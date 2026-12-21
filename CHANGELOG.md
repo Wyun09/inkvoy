@@ -1,0 +1,56 @@
+# Changelog
+
+## v1.2.7 (versionCode 57) — 2026-12-20
+- **工作区会话子路径隔离**：每个会话自动分配 `$WORKSPACE/sessions/s-<id>` 独立子目录，默认读写与终端 `cwd` 均落在该目录，共享同一根目录，跨会话 (`../`) 与根目录 (`/workspace/...`) 无缝访问。
+- **工作区陶瓷白 UI 重构**：三视图切换（当前会话 / 根目录 / 本机工具链）、面包屑导航、实时过滤、代码高亮预览与编辑、一键 `@引用`、以及可视化本机工具链管理面板（`inkvoy_env` / `inkvoy_install_python` / `inkvoy_install_pkg` / `inkvoy_clean` / `inkvoy_migrate_toolchain`）。
+- **Plan / Act 双阶段模式 + AGENTS.md + 自定义斜杠指令**：顶栏与 `+` 菜单一键切换只读规划 (`Plan`) 与执行 (`Act`)，支持 `/plan` `/act`、自动加载 `AGENTS.md` / `INKVOY.md`，设置页支持增删自定义 `/` 指令。
+- **AI 代码编辑可视化 Diff 与检查点 (`/undo`)**：每次 `write_file` 前自动快照，聊天内展示 `+N / -M` 变更卡片、可展开 Diff、单文件撤回、本轮一键回退及 `/undo` 撤回上一轮修改与对话。
+- **内置开发浏览器轻量 DevTools**：`ComputerBrowser` 原生捕获 `Console` 日志/未捕获异常与 `fetch`/`XHR` 请求，底部抽屉支持「一键发给 AI 排查」。
+
+All notable changes to **Inkvoy** (Android Host-Direct Lite series, `v1.0.0` – `v1.2.7`) are documented below.
+
+---
+
+## v1.2.6 (versionCode 56) — 2026-12-20
+- **设置页交互反馈修复**：修复设置页中保存 S5 代理、测试连通性、切换 Toast 风格、审核模式、项目引导开关与官网同步时无提示的问题，保存代理后实时回显 Chromium 原生接管状态与分流状态。
+
+## v1.2.5 (versionCode 55) — 2026-12-20
+- **内置浏览器 Chromium 原生 S5 代理接管**：在主线程通过 WebView APK 类加载器调用 `AwProxyController.setProxyOverride`（附 `SupportLibReflectionUtil` 兜底），接管内置浏览器全部 GET / POST / WebSocket 流量走本地 HTTP→SOCKS5 中继，同时将 `localhost`、`127.0.0.1`、`*.deepseek.com` 加入绕过列表确保 AI 直连不超时；拦截回退模式下主页面代理失败时明确提示 502 错误，不再静默回落直连。
+- **Gemini 风格陶瓷白单行输入框**：重构为 `[ + ] [ 纯净空白输入框 ] [ ↑ ]` 单行横向胶囊，纯陶瓷白表面 + 0.5px 极淡描边 + 宽幅漫反射投影，零占位字、零塑料光感。
+- **加号 `+` 一/二/三级推拉菜单**：重构扁平长列表为 4 大类一级入口（添加与快捷指令 / 模式与思考 / 工作区与浏览器 / 会话与上下文），支持二级与三级（思考强度、命令审核策略）方向推拉弹簧动效。
+
+## v1.2.4 (versionCode 54) — 2026-12-19
+- **代理切换与公告下载修复**：修复设置页「代理与分流」点击 S5 / HTTP 协议无响应的问题；修复官网公告弹窗点击「下载 APK」无响应的问题并自动补全完整下载链接。
+
+## v1.2.3 (versionCode 53) — 2026-12-19
+- **SOCKS5 (S5) / HTTP 代理与智能分流**：内置纯 Java 本地 HTTP→SOCKS5 中继器（`LocalSocksRelay`，支持 RFC 1928/1929 远程 DNS 与可选用户名密码认证）；默认开启「AI 请求直连大陆网络」+「内置浏览器与终端工具走代理」。
+- **公告弹窗对齐修复**：主操作按钮全宽居中、次操作按钮严格两列等宽，长行文本强制换行，彻底消除按钮溢出与右侧截断。
+
+## v1.2.2 (versionCode 52) — 2026-12-19
+- **AI 系统提示词全面升级**：移除旧版 PRoot/Debian 描述，完整注入 Android 13 本机 `host-env`、`linker64` 自动代理、`$WORKSPACE`/`$PREFIX`/TLS 证书及 `inkvoy_*` 内置工具链命令。
+- **高危命令审核双模式**：支持「高危命令审核模式」（执行 `rm -rf`、强制 Git 重置、Shizuku 特权命令等前弹窗确认，可选拒绝 / 允许一次 / 本会话免审）与「免审核极速模式」自由切换。
+- **AI 角色预设、附加提示词与项目 `INKVOY.md`**：内置 5 组模式预设、全局附加系统提示词，以及项目根目录 `INKVOY.md` / `.inkvoy.md` 自动读取。
+- **斜杠快捷指令、Token 统计与导出**：输入 `/` 触发 `/env`、`/fix`、`/review`、`/clean`、`/doc`、`/summary`；顶部显示会话 Token 统计；支持一键导出对话 Markdown；本机终端新增工具链快捷操作栏。
+- **多风格动效 Toast 与全站动效升级**：新增 4 种 Toast 风格（纯白质感 / 毛玻璃 / 半透明轻雾 / 语义胶囊）并支持实时预览；升级设置页推拉转场、底部 Tab 栏与浮层弹簧动效。
+
+## v1.2.1 (versionCode 51) — 2026-12-19
+- **Android 13 本机运行环境与工具链彻底修复 (`HostToolchain.java`)**：
+  - 绕过 Android 13+ SELinux `app_data_file` 限制：通过 `host-env/env.sh` 自动为 `.termux/bin` 二进制生成 `/system/bin/linker64` POSIX 代理函数，终端与 STDIO MCP 均可直接运行 `node`、`npm`、`npx`、`python3`、`git`、`curl`。
+  - 自动注入 `PREFIX`、`WORKSPACE`、`HOME`、`TMPDIR`、`SSL_CERT_FILE`、`NODE_EXTRA_CA_CERTS`、`CURL_CA_BUNDLE`、`npm_config_script_shell=/system/bin/sh`，并自动补齐 `libbz2.so.1.0` 软链与 MCP `/workspace` 路径映射。
+  - 内置 `inkvoy_env`、`inkvoy_install_python`、`inkvoy_install_pkg`、`inkvoy_clean`、`inkvoy_migrate_toolchain` 命令。
+- **安装包内置更新日志**：新增 `app/src/main/assets/release-notes.json`，配合官网自动校验签名并拉取更新日志。
+- **构建脚本强化**：`scripts/build-apk.sh` 自动清理未签名中间包、复用 `node_modules/esbuild` 并输出统一 `dist/inkvoy-latest.apk`。
+
+## v1.2.0 (versionCode 50) — 2026-12-18
+- **官网联动与公告系统 (`js/hub.js`)**：接入官网 `/api/version.json` 与 `/api/announcement.json`，支持启动检测新版本、公告条展示、公告详情弹窗与设置页手动同步。
+- **横屏分栏与画中画 (PiP)**：横屏自动展开侧边会话栏；画中画模式切换精简输出视图便于后台观察长任务。
+
+## v1.1.0 — 2026-12-16
+- **Android 系统级扩展**：集成原生 Shizuku Binder IPC 授权与 `shizuku_shell` 工具、LSPosed / LSPatch 状态与模块检测（`lsposed_status`）、按应用授权的无障碍控制（`app_control`）。
+- **MCP 与 Skill 扩展生态**：支持 HTTP 与本地 STDIO MCP 服务接入、`SKILL.md` 技能导入与创造模式直接生成启用插件。
+- **多模型 API 与联网搜索**：支持 OpenAI 兼容自定义接口、DeepSeek 原生联网搜索及 Tavily / Bocha / Brave / Serper 独立搜索配置；支持思考强度调节与上下文自动压缩/恢复。
+
+## v1.0.0 — 2026-12-05
+- **本机直连轻量架构**：告别 586 MB 强制 PRoot/Debian 镜像，改为 Android 本机直连终端与轻量前端打包（APK ~1.1 MB）。
+- **核心稳定性重构**：`stop()` 即时中断工具并补全未完成 `tool_calls`、恢复 `ask_user` 交互问答、改为事件驱动增量渲染消除长对话卡顿、增强 `ProviderGateway` 超时与指数退避重连。
+- **极简界面与文件管理**：纯白/深色双主题、零依赖语法高亮、文件浏览/搜索/编辑与改动历史对比撤回。

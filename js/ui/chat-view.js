@@ -116,8 +116,8 @@ export function extractArtifacts(turn) {
     const name = tool.call?.function?.name || '';
     const args = tool.args || {};
     if ((name === 'write_file' || name === 'edit_file') && args.path) {
-      const p = String(args.path);
       const ch = tool.result?.change || {};
+      const p = String(ch.path || tool.result?.path || args.path);
       const changeKind = ch.kind || (name === 'edit_file' ? 'modified' : 'created');
       let added = Number.isFinite(ch.added) ? ch.added : 0;
       let removed = Number.isFinite(ch.removed) ? ch.removed : 0;
@@ -137,6 +137,8 @@ export function extractArtifacts(turn) {
         added: (prev?.added || 0) + added,
         removed: (prev?.removed || 0) + removed,
         unchanged: Boolean(tool.result?.unchanged),
+        checkpointId: ch.checkpointId || prev?.checkpointId || '',
+        diffPreview: ch.diffPreview || prev?.diffPreview || '',
       });
     }
   }
@@ -486,7 +488,7 @@ function renderStepToolsSummary(tools, groupKey, manualOpenState) {
   );
 }
 
-function renderArtifactsPanel(turn, turnKey, manualOpenState) {
+function renderArtifactsPanel(turn, turnKey, manualOpenState, session) {
   if (turn.live) return '';
   const artifacts = extractArtifacts(turn);
   if (!artifacts.length) return '';
@@ -497,35 +499,67 @@ function renderArtifactsPanel(turn, turnKey, manualOpenState) {
   const sumAddHtml = totalAdd > 0 ? `<span class="diff-stat is-add">+${totalAdd}</span>` : '';
   const sumDelHtml = totalDel > 0 ? `<span class="diff-stat is-del">-${totalDel}</span>` : '';
   const sepHtml = (sumAddHtml || sumDelHtml) ? `<span class="step-tools-sep">·</span>` : '';
+  const cpMap = new Map((session?.checkpoints || []).map((c) => [c.id, c]));
+  const firstCpId = artifacts.find((a) => a.checkpointId)?.checkpointId || '';
+  const mainCp = firstCpId ? cpMap.get(firstCpId) : null;
+  const allReverted = Boolean(mainCp?.reverted);
 
-  const rowsHtml = artifacts.map((item) => {
+  const rowsHtml = artifacts.map((item, idx) => {
+    const cp = item.checkpointId ? cpMap.get(item.checkpointId) : null;
+    const cpFile = cp?.files?.find((f) => f.path === item.path);
+    const isRev = Boolean(cpFile?.reverted);
     const addHtml = item.added > 0 ? `<span class="diff-stat is-add">+${item.added}</span>` : '';
     const delHtml = item.removed > 0 ? `<span class="diff-stat is-del">-${item.removed}</span>` : '';
-    const badgeHtml = item.unchanged
-      ? `<span class="diff-badge">无变更</span>`
-      : (!addHtml && !delHtml)
-        ? `<span class="diff-badge${item.changeKind === 'created' ? ' is-new' : ''}">${item.changeKind === 'created' ? '新建' : '已改'}</span>`
-        : '';
+    const badgeHtml = isRev
+      ? `<span class="diff-badge is-reverted">已撤回</span>`
+      : item.unchanged
+        ? `<span class="diff-badge">无变更</span>`
+        : (!addHtml && !delHtml)
+          ? `<span class="diff-badge${item.changeKind === 'created' ? ' is-new' : ''}">${item.changeKind === 'created' ? '新建' : '已改'}</span>`
+          : '';
+    const diffKey = `${artKey}:diff:${idx}`;
+    const diffOpen = Boolean(item.diffPreview) && (manualOpenState?.has(diffKey) ? manualOpenState.get(diffKey) : false);
+    const diffBlockHtml = item.diffPreview
+      ? `<div class="artifact-diff-card ${diffOpen ? 'is-open' : ''}">` +
+        `<div class="think-collapse"><div class="think-body"><div class="code-pre is-diff-mini">${renderCodeLines(item.diffPreview, 'diff')}</div></div></div>` +
+        `</div>`
+      : '';
     return (
-      `<button type="button" class="artifact-row" data-open-file="${encodeURIComponent(item.path)}">` +
+      `<div class="artifact-item-wrap${isRev ? ' is-reverted' : ''}">` +
+      `<div class="artifact-row">` +
+      `<button type="button" class="artifact-row-tap" data-open-file="${encodeURIComponent(item.path)}">` +
       `<span class="artifact-row-ic">${svgIcon(fileIconName(item.label), 'ic xs')}</span>` +
       `<span class="artifact-row-main">` +
       `<span class="artifact-row-name">${escapeHtml(item.label)}</span>` +
       (item.dir ? `<span class="artifact-row-dir">${escapeHtml(item.dir)}</span>` : '') +
       `</span>` +
       `<span class="artifact-row-diff">${addHtml}${delHtml}${badgeHtml}</span>` +
-      `</button>`
+      `</button>` +
+      `<div class="artifact-row-acts">` +
+      (item.diffPreview ? `<button type="button" class="artifact-act-btn" data-toggle-key="${escapeHtml(diffKey)}" aria-expanded="${diffOpen}">Diff</button>` : '') +
+      (cp && cpFile && !isRev ? `<button type="button" class="artifact-act-btn is-revert" data-revert-file="${encodeURIComponent(item.path)}" data-cp-id="${escapeHtml(item.checkpointId)}">撤回</button>` : '') +
+      `</div>` +
+      `</div>` +
+      diffBlockHtml +
+      `</div>`
     );
   }).join('');
+
+  const cpFooterHtml = mainCp
+    ? `<div class="artifact-cp-bar">` +
+      `<span class="artifact-cp-label">${allReverted ? '本轮文件修改已全部回退' : '已自动创建检查点，可随时回退'}</span>` +
+      (!allReverted ? `<button type="button" class="artifact-act-btn is-revert" data-revert-cp="${escapeHtml(mainCp.id)}">回退本轮修改</button>` : '') +
+      `</div>`
+    : '';
 
   return (
     `<section class="artifacts-disc ${isOpen ? 'is-open' : ''}" data-art-key="${escapeHtml(artKey)}" aria-label="文件变更">` +
     `<button type="button" class="step-tools-head" data-toggle-key="${escapeHtml(artKey)}" aria-expanded="${isOpen}">` +
-    `<span class="step-tools-text">文件变更 ${artifacts.length} 个</span>` +
+    `<span class="step-tools-text">文件变更 ${artifacts.length} 个${allReverted ? ' · 已回退' : ''}</span>` +
     `${sepHtml}${sumAddHtml}${sumDelHtml}` +
     `${svgIcon('chevronRight', 'ic xs think-chev')}` +
     `</button>` +
-    `<div class="think-collapse"><div class="think-body"><div class="artifacts-strip">${rowsHtml}</div></div></div>` +
+    `<div class="think-collapse"><div class="think-body"><div class="artifacts-strip">${rowsHtml}${cpFooterHtml}</div></div></div>` +
     `</section>`
   );
 }
@@ -572,7 +606,7 @@ function groupQaPages(items) {
   return pages;
 }
 
-export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy, onOpenFile, onOpenLink, onStarter }) {
+export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy, onOpenFile, onOpenLink, onStarter, onRevertFile, onRevertCheckpoint }) {
   const manualOpen = new Map();
   const streamCursor = new Map(); // streamKey -> { shown, shownFloat, target, live, lastAdvanceAt, settleFrames }
   const thinkTimers = new Map();  // thinkKey -> { startedAt, finishedMs }
@@ -704,7 +738,7 @@ export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy,
     const togBtn = event.target.closest('[data-toggle-key]');
     if (togBtn) {
       const key = togBtn.dataset.toggleKey;
-      const box = togBtn.closest('.think-disc, .step-tools-quiet, .artifacts-disc, .ta-item');
+      const box = togBtn.closest('.artifact-item-wrap')?.querySelector('.artifact-diff-card') && togBtn.classList.contains('artifact-act-btn') ? togBtn.closest('.artifact-item-wrap').querySelector('.artifact-diff-card') : togBtn.closest('.think-disc, .step-tools-quiet, .artifacts-disc, .ta-item');
       if (box) {
         const next = !box.classList.contains('is-open');
         manualOpen.set(key, next);
@@ -723,6 +757,16 @@ export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy,
         label.textContent = '已复制';
         setTimeout(() => { label.textContent = '复制'; copyBtn.classList.remove('is-copied'); }, 1400);
       }
+      return;
+    }
+    const revFileBtn = event.target.closest('[data-revert-file]');
+    if (revFileBtn) {
+      onRevertFile?.(revFileBtn.dataset.cpId || '', decodeURIComponent(revFileBtn.dataset.revertFile || ''));
+      return;
+    }
+    const revCpBtn = event.target.closest('[data-revert-cp]');
+    if (revCpBtn) {
+      onRevertCheckpoint?.(revCpBtn.dataset.revertCp || '');
       return;
     }
     const fileBtn = event.target.closest('[data-open-file]');
@@ -1007,7 +1051,7 @@ export function createChatView({ scrollEl, threadEl, scrollBtn, pagerEl, onCopy,
     }
 
     const linksHtml = !item.live && combinedBody ? renderLinksPanel(combinedBody) : '';
-    const artifactsHtml = renderArtifactsPanel(item, turnKey, manualOpen);
+    const artifactsHtml = renderArtifactsPanel(item, turnKey, manualOpen, session);
 
     // Track unobtrusive TTFT & output throughput metrics
     let perfText = '';

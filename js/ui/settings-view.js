@@ -717,7 +717,7 @@ export function createSettingsView(container, {
               <span class="s-row-ic">${svgIcon('folder', 'ic sm')}</span>
               <div class="s-row-info">
                 <div class="s-row-title">自动加载项目 INKVOY.md</div>
-                <div class="s-row-sub">对话时自动读取项目根目录 INKVOY.md / .inkvoy.md</div>
+                <div class="s-row-sub">对话时自动读取当前会话与根目录 AGENTS.md / INKVOY.md</div>
               </div>
               <button type="button" class="micro-switch on" id="s-guide-sw" role="switch" aria-checked="true"></button>
             </div>
@@ -732,6 +732,21 @@ export function createSettingsView(container, {
                   <span>${esc(pr.desc)}</span>
                 </button>`).join('')}
             </div>
+          </div>
+
+          <div class="s-sec-title">自定义斜杠快捷指令 (/)</div>
+          <div class="s-group s-form-card">
+            <div class="s-field">
+              <div class="s-inline-input">
+                <input id="s-slash-cmd" placeholder="指令名，如 /test" style="max-width:130px">
+                <input id="s-slash-label" placeholder="简称，如 跑测试">
+              </div>
+              <textarea id="s-slash-prompt" class="s-textarea" rows="2" placeholder="触发后填入的完整提示词模板…" style="margin-top:8px"></textarea>
+              <div style="display:flex;gap:8px;margin-top:8px">
+                <button type="button" class="s-pill primary" id="s-slash-add">添加斜杠指令</button>
+              </div>
+            </div>
+            <div id="s-slash-list" class="s-slash-list"></div>
           </div>
 
           <div class="s-sec-title">全局附加系统提示词</div>
@@ -2058,6 +2073,20 @@ export function createSettingsView(container, {
     if (sysTa && document.activeElement !== sysTa) {
       sysTa.value = prefs.customPrompt || '';
     }
+    const slBox = q('#s-slash-list');
+    if (slBox) {
+      const list = Array.isArray(prefs.customSlash) ? prefs.customSlash : [];
+      if (!list.length) {
+        slBox.innerHTML = '<div class="s-row-sub" style="padding:4px 0">暂无自定义指令，可在上方添加并在对话框输入 / 触发</div>';
+      } else {
+        slBox.innerHTML = list.map((it, idx) => (
+          `<div class="s-slash-row">` +
+          `<div class="s-slash-info"><strong>${esc(it.cmd)}</strong><span>${esc(it.label || '')}</span><small>${esc((it.prompt || '').slice(0, 80))}</small></div>` +
+          `<button type="button" class="s-pill" data-del-slash="${idx}">删除</button>` +
+          `</div>`
+        )).join('');
+      }
+    }
   }
   q('#s-toast-style-grid')?.addEventListener('click', (e) => {
     const btn = e.target.closest('.s-toast-option[data-toast-style]');
@@ -2101,6 +2130,32 @@ export function createSettingsView(container, {
     if (q('#s-custom-sys-prompt')) q('#s-custom-sys-prompt').value = '';
     savePrefs({ customPrompt: '' });
     toast('已清空全局附加提示词');
+  });
+  q('#s-slash-add')?.addEventListener('click', () => {
+    let cmd = (q('#s-slash-cmd')?.value || '').trim();
+    const label = (q('#s-slash-label')?.value || '').trim();
+    const prompt = (q('#s-slash-prompt')?.value || '').trim();
+    if (!cmd || !prompt) { toast('请填写指令名和提示词内容'); return; }
+    if (!cmd.startsWith('/')) cmd = '/' + cmd;
+    cmd = cmd.replace(/\s+/g, '-').slice(0, 24);
+    const prefs = loadPrefs();
+    const next = [...(prefs.customSlash || []).filter((x) => x.cmd !== cmd), { cmd, label: label || cmd.slice(1), desc: prompt.slice(0, 28), prompt }];
+    savePrefs({ customSlash: next });
+    if (q('#s-slash-cmd')) q('#s-slash-cmd').value = '';
+    if (q('#s-slash-label')) q('#s-slash-label').value = '';
+    if (q('#s-slash-prompt')) q('#s-slash-prompt').value = '';
+    renderV122Prefs();
+    toast(`已添加自定义指令 ${cmd}`);
+  });
+  q('#s-slash-list')?.addEventListener('click', (e) => {
+    const delBtn = e.target.closest('[data-del-slash]');
+    if (!delBtn) return;
+    const idx = Number(delBtn.dataset.delSlash);
+    const prefs = loadPrefs();
+    const next = (prefs.customSlash || []).filter((_, i) => i !== idx);
+    savePrefs({ customSlash: next });
+    renderV122Prefs();
+    toast('已删除自定义指令');
   });
   window.addEventListener('inkvoy-prefs-changed', renderV122Prefs);
   renderV122Prefs();

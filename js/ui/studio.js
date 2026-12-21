@@ -97,6 +97,7 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
       <div class="topbar-title">
         <strong id="top-title">Inkvoy</strong>
         <button type="button" class="top-token-pill" id="top-token-pill" hidden title="查看上下文与 Token 统计">0 tok</button>
+        <button type="button" class="top-phase-pill" id="top-phase-pill" title="点击切换 Plan 只读规划 / Act 执行模式">Act</button>
       </div>
       <div class="top-right">
         <button type="button" class="icon-btn" id="btn-browser-quick" aria-label="专用浏览器">${svgIcon('globe', 'ic sm')}</button>
@@ -123,6 +124,7 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
         <div class="notice-bar" id="chat-notice" hidden>
           ${svgIcon('alert', 'ic sm')}<span class="grow" id="chat-notice-text"></span>
           <button type="button" class="btn" id="btn-notice-browser" hidden>${svgIcon('globe', 'ic sm')}<span>打开登录</span></button>
+          <button type="button" class="btn primary" id="btn-switch-act" hidden><span>切回 Act 执行</span></button>
           <button type="button" class="btn" id="btn-retry">${svgIcon('refresh', 'ic sm')}<span>重试</span></button>
         </div>
         <div class="composer-wrap" id="composer-wrap">
@@ -170,6 +172,7 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
                 ${svgIcon('arrowLeft', 'ic xs')}<span>模式与思考</span>
               </button>
               <button type="button" class="tool-pop-item selected" id="toggle-agent">${svgIcon('layers', 'ic sm')}<span>Agent 模式</span><span class="micro-switch"></span></button>
+              <button type="button" class="tool-pop-item" id="toggle-plan-mode">${svgIcon('shield', 'ic sm')}<span>Plan 只读规划</span><span class="micro-switch"></span></button>
               <button type="button" class="tool-pop-item" id="toggle-thinking">${svgIcon('wave', 'ic sm')}<span>深度思考</span><span class="micro-switch"></span></button>
               <button type="button" class="tool-pop-item is-nav" data-mgo="effort">
                 ${svgIcon('sliders', 'ic sm')}
@@ -292,6 +295,7 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
             <button type="button" class="s-pill" id="btn-comp-3000">:3000</button>
             <button type="button" class="s-pill" id="btn-comp-desktop">桌面版</button>
             <button type="button" class="s-pill" id="btn-comp-script">脚本</button>
+            <button type="button" class="s-pill" id="btn-comp-devtools">DevTools</button>
             <button type="button" class="s-pill" id="btn-comp-pip">小窗</button>
             <span class="grow"></span>
             <button type="button" class="s-pill danger" id="btn-comp-takeover">接管</button>
@@ -305,6 +309,21 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
           </div>
         </div>
         <div id="computer-slot" style="flex:1;min-height:0;position:relative;background:transparent"></div>
+        <div class="comp-devtools-drawer" id="comp-devtools-drawer" hidden>
+          <div class="comp-dt-head">
+            <div class="comp-dt-tabs" role="tablist">
+              <button type="button" class="comp-dt-tab active" data-dttab="console" id="dt-tab-console">Console <span class="comp-dt-badge" id="dt-console-cnt">0</span></button>
+              <button type="button" class="comp-dt-tab" data-dttab="network" id="dt-tab-network">Network <span class="comp-dt-badge" id="dt-net-cnt">0</span></button>
+            </div>
+            <div class="comp-dt-actions">
+              <button type="button" class="s-pill" id="dt-refresh">刷新</button>
+              <button type="button" class="s-pill" id="dt-clear">清空</button>
+              <button type="button" class="s-pill primary" id="dt-send-ai">一键发给 AI 排查</button>
+              <button type="button" class="s-pill" id="dt-close">收起</button>
+            </div>
+          </div>
+          <div class="comp-dt-body" id="comp-dt-body"></div>
+        </div>
       </section>
 
       <section class="page" id="page-settings"></section>
@@ -414,9 +433,21 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
     pageEl: $('page-files'),
     native,
     getProject,
+    getSessionDir: () => client.current()?.sessionDir || '',
+    getSessionTitle: () => client.current()?.title || '当前会话',
     notify: toast,
     onImport: () => uiAct('import-file', { project: getProject() }),
     onExport: (path) => uiAct('export-file', { project: getProject(), path }),
+    onReferenceFile: (filePath) => {
+      if (!filePath) return;
+      if (!pendingReferences.some((x) => x.path === filePath)) {
+        pendingReferences.push({ kind: 'file', path: filePath, label: filePath.split('/').pop() || filePath });
+        renderComposerChips();
+      }
+      navigate('chat');
+      $('chat-input')?.focus();
+      toast(`已引用 @${filePath.split('/').pop() || filePath}`);
+    },
   });
 
   const chatView = createChatView({
@@ -448,6 +479,25 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
     onStarter: (promptText) => {
       $('chat-input').value = promptText;
       $('chat-form').requestSubmit();
+    },
+    onRevertFile: async (cpId, filePath) => {
+      if (!confirm(`确定撤回对 ${filePath} 的修改吗？`)) return;
+      try {
+        const res = await client.revertFile(cpId, filePath);
+        toast(res?.deleted ? `已移除新建文件 ${filePath}` : `已撤回 ${filePath} 的修改`);
+      } catch (err) {
+        toast(err?.message || '撤回失败');
+      }
+    },
+    onRevertCheckpoint: async (cpId) => {
+      if (!confirm('确定回退本轮 AI 的全部文件修改吗？')) return;
+      try {
+        const res = await client.revertCheckpoint(cpId);
+        const n = res?.revertedPaths?.length || 0;
+        toast(n ? `已回退本轮 ${n} 个文件的修改` : '本轮修改已回退');
+      } catch (err) {
+        toast(err?.message || '回退失败');
+      }
     },
   });
 
@@ -585,7 +635,15 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
       ? s.settings.reasoningEffort
       : (s?.settings?.thinking ? 'high' : 'none');
     const effortLabels = { none: '关', off: '关', low: '低', medium: '中', high: '高' };
+    const isPlanMode = s?.work?.mode === 'plan';
     $('toggle-agent').classList.toggle('selected', s?.settings?.agent !== false);
+    $('toggle-plan-mode')?.classList.toggle('selected', isPlanMode);
+    const phasePill = $('top-phase-pill');
+    if (phasePill) {
+      phasePill.textContent = isPlanMode ? 'Plan' : 'Act';
+      phasePill.classList.toggle('is-plan', isPlanMode);
+    }
+    if ($('btn-switch-act')) $('btn-switch-act').hidden = !isPlanMode || isActive;
     $('toggle-thinking').classList.toggle('selected', curEffort !== 'none' && curEffort !== 'off');
     $('sheet-search').classList.toggle('selected', s?.settings?.search !== false);
     const creatorOn = !!(s?.settings?.creator ?? (localStorage.getItem('inkvoy-creator-mode') === '1'));
@@ -1137,11 +1195,77 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
       $('chat-form').requestSubmit();
     }
   });
+  async function executeQuickSlashAction(cmdText) {
+    const cmd = String(cmdText || '').trim().toLowerCase();
+    if (cmd === '/undo') {
+      const res = await client.undoLastTurn();
+      const n = res?.revertedPaths?.length || 0;
+      if (res?.undoneText && input) {
+        input.value = res.undoneText;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      toast(n ? `已撤回上一轮对话并恢复 ${n} 个文件` : '已撤回上一轮对话');
+      return true;
+    }
+    if (cmd === '/plan') {
+      await client.setPlanMode(true);
+      if (input) { input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })); }
+      toast('已切换到 Plan 只读规划模式');
+      return true;
+    }
+    if (cmd === '/act') {
+      await client.setPlanMode(false);
+      if (input) { input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })); }
+      toast('已切换到 Act 执行模式');
+      return true;
+    }
+    return false;
+  }
+
+  $('top-phase-pill')?.addEventListener('click', async () => {
+    try {
+      const isPlan = client.current()?.work?.mode === 'plan';
+      await client.setPlanMode(!isPlan);
+      toast(!isPlan ? '已切换到 Plan 只读规划模式' : '已切换到 Act 执行模式');
+    } catch (err) {
+      toast(err?.message || '切换模式失败');
+    }
+  });
+  $('toggle-plan-mode')?.addEventListener('click', async () => {
+    try {
+      const isPlan = client.current()?.work?.mode === 'plan';
+      await client.setPlanMode(!isPlan);
+      closeToolPop();
+      toast(!isPlan ? '已切换到 Plan 只读规划模式' : '已切换到 Act 执行模式');
+    } catch (err) {
+      toast(err?.message || '切换模式失败');
+    }
+  });
+  $('btn-switch-act')?.addEventListener('click', async () => {
+    try {
+      const s = client.current();
+      if (s?.work?.plan?.ready && s.work.plan.steps?.length) {
+        await client.approvePlan();
+        toast('已批准计划并切换到 Act 模式执行');
+      } else {
+        await client.setPlanMode(false);
+        toast('已切回 Act 执行模式');
+      }
+    } catch (err) {
+      toast(err?.message || '切换失败');
+    }
+  });
+
   $('chat-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const text = input.value.trim();
     if (!text && !pendingAttachments.length && !pendingReferences.length) return;
     closeAtMenu();
+    closeSlashMenu();
+    if (/^\/(?:undo|plan|act)$/i.test(text)) {
+      try { await executeQuickSlashAction(text); } catch (err) { toast(err?.message || '执行指令失败'); }
+      return;
+    }
     const atts = [...pendingAttachments];
     const refs = [...pendingReferences];
     try {
@@ -1308,6 +1432,103 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
   $('btn-comp-3000')?.addEventListener('click', () => openCompUrl('http://127.0.0.1:3000'));
   $('btn-comp-pip')?.addEventListener('click', () => uiAct('enter-pip'));
   $('btn-comp-desktop').addEventListener('click', () => void compAction('desktop', { desktop: !compDesktop }));
+
+  // Built-in Dev Browser Lightweight DevTools (v1.2.7)
+  let dtActiveTab = 'console';
+  let dtData = { console: [], network: [], url: '', title: '' };
+  function renderDevtoolsBody() {
+    const body = $('comp-dt-body');
+    if (!body) return;
+    const cList = Array.isArray(dtData.console) ? dtData.console : [];
+    const nList = Array.isArray(dtData.network) ? dtData.network : [];
+    if ($('dt-console-cnt')) $('dt-console-cnt').textContent = String(cList.length);
+    if ($('dt-net-cnt')) $('dt-net-cnt').textContent = String(nList.length);
+    root.querySelectorAll('.comp-dt-tab').forEach((b) => b.classList.toggle('active', b.dataset.dttab === dtActiveTab));
+    if (dtActiveTab === 'console') {
+      if (!cList.length) {
+        body.innerHTML = '<div class="comp-dt-empty">暂无 Console 日志或脚本报错</div>';
+        return;
+      }
+      body.innerHTML = [...cList].reverse().slice(0, 80).map((item) => {
+        const lvl = String(item.level || 'LOG').toUpperCase();
+        const cls = lvl === 'ERROR' ? 'is-err' : lvl === 'WARNING' || lvl === 'WARN' ? 'is-warn' : '';
+        const srcLoc = item.source ? `${item.source.split('/').pop()}${item.line ? ':' + item.line : ''}` : '';
+        return `<div class="comp-dt-row ${cls}"><span class="comp-dt-lvl">${escapeHtml(lvl)}</span><span class="comp-dt-msg">${escapeHtml(item.message || '')}</span>${srcLoc ? `<span class="comp-dt-src">${escapeHtml(srcLoc)}</span>` : ''}</div>`;
+      }).join('');
+    } else {
+      if (!nList.length) {
+        body.innerHTML = '<div class="comp-dt-empty">暂无 fetch / XHR 请求记录</div>';
+        return;
+      }
+      body.innerHTML = [...nList].reverse().slice(0, 80).map((item) => {
+        const st = Number(item.status || 0);
+        const fail = !item.ok || st >= 400 || st === 0;
+        const dur = item.durationMs ? `${item.durationMs}ms` : '';
+        return `<div class="comp-dt-row ${fail ? 'is-err' : ''}"><span class="comp-dt-lvl">${escapeHtml(item.method || 'GET')}</span><span class="comp-dt-status">${st || 'ERR'}</span><span class="comp-dt-msg">${escapeHtml(item.url || '')}${item.error ? ' · ' + escapeHtml(item.error) : ''}</span><span class="comp-dt-src">${escapeHtml(dur)}</span></div>`;
+      }).join('');
+    }
+  }
+  async function refreshDevtools() {
+    const res = await compAction('devtools');
+    if (res) {
+      dtData = {
+        console: Array.isArray(res.console) ? res.console : [],
+        network: Array.isArray(res.network) ? res.network : [],
+        url: res.url || '',
+        title: res.title || ''
+      };
+      renderDevtoolsBody();
+    }
+  }
+  $('btn-comp-devtools')?.addEventListener('click', () => {
+    const drawer = $('comp-devtools-drawer');
+    if (!drawer) return;
+    drawer.hidden = !drawer.hidden;
+    $('btn-comp-devtools').classList.toggle('primary', !drawer.hidden);
+    requestAnimationFrame(syncNativeSurface);
+    if (!drawer.hidden) void refreshDevtools();
+  });
+  $('dt-close')?.addEventListener('click', () => {
+    const drawer = $('comp-devtools-drawer');
+    if (drawer) drawer.hidden = true;
+    $('btn-comp-devtools')?.classList.remove('primary');
+    requestAnimationFrame(syncNativeSurface);
+  });
+  $('dt-refresh')?.addEventListener('click', () => void refreshDevtools());
+  $('dt-clear')?.addEventListener('click', async () => {
+    await compAction('devtools_clear');
+    dtData = { ...dtData, console: [], network: [] };
+    renderDevtoolsBody();
+    toast('已清空 DevTools 记录');
+  });
+  root.querySelectorAll('.comp-dt-tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      dtActiveTab = btn.dataset.dttab || 'console';
+      renderDevtoolsBody();
+    });
+  });
+  $('dt-send-ai')?.addEventListener('click', async () => {
+    await refreshDevtools();
+    const errs = (dtData.console || []).filter((x) => ['ERROR', 'WARNING', 'WARN'].includes(String(x.level || '').toUpperCase())).slice(-12);
+    const allLogs = errs.length ? errs : (dtData.console || []).slice(-8);
+    const badNets = (dtData.network || []).filter((x) => !x.ok || Number(x.status || 0) >= 400 || Number(x.status || 0) === 0).slice(-12);
+    const allNets = badNets.length ? badNets : (dtData.network || []).slice(-8);
+    const lines = [
+      `请帮我排查内置浏览器中当前页面的问题：`,
+      `页面地址：${dtData.url || $('comp-url-input')?.value || '(未知)'}`,
+      allLogs.length ? `Console 日志/报错：\n${allLogs.map((x) => `- [${x.level}] ${x.message}${x.source ? ` (${x.source}:${x.line || 0})` : ''}`).join('\n')}` : 'Console：无报错记录',
+      allNets.length ? `Network 请求：\n${allNets.map((x) => `- ${x.method} ${x.status || 'ERR'} ${x.url}${x.error ? ` (${x.error})` : ''} ${x.durationMs || 0}ms`).join('\n')}` : 'Network：无异常请求'
+    ];
+    const drawer = $('comp-devtools-drawer');
+    if (drawer) drawer.hidden = true;
+    $('btn-comp-devtools')?.classList.remove('primary');
+    navigate('chat');
+    if (input) {
+      input.value = lines.join('\n\n');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      $('chat-form')?.requestSubmit();
+    }
+  });
   $('btn-comp-script').addEventListener('click', () => {
     $('comp-script-box').classList.toggle('is-open');
     requestAnimationFrame(syncNativeSurface);
@@ -1465,6 +1686,11 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
     if (!itemBtn || !chatInputEl) return;
     const found = getSlashCommands().find((x) => x.cmd === itemBtn.dataset.cmd);
     if (found) {
+      if (found.action && ['undo', 'plan', 'act'].includes(found.action)) {
+        closeSlashMenu();
+        void executeQuickSlashAction(found.cmd).catch((err) => toast(err?.message || '执行失败'));
+        return;
+      }
       chatInputEl.value = found.prompt;
       chatInputEl.dispatchEvent(new Event('input', { bubbles: true }));
       chatInputEl.focus();

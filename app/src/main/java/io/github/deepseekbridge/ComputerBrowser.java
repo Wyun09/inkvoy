@@ -41,6 +41,28 @@ public final class ComputerBrowser {
     private long humanUntil,mouseDown;
     private float baseScale;
     private String requestedUrl="";
+    private final ArrayDeque<JSONObject> consoleLogs=new ArrayDeque<>();
+    private static final int MAX_DEVTOOLS_LOGS=120;
+    private static final String DEVTOOLS_HOOK_JS=
+        "(function(){if(globalThis.__inkvoyDevtoolsInstalled)return;globalThis.__inkvoyDevtoolsInstalled=true;"+
+        "var store=globalThis.__inkvoyDevtools={net:[],err:[]};"+
+        "function push(arr,item){arr.push(item);if(arr.length>100)arr.shift();}"+
+        "if(typeof window.fetch==='function'){var origFetch=window.fetch;window.fetch=function(input,init){"+
+        "var t0=Date.now();var url=typeof input==='string'?input:(input&&input.url?input.url:String(input));"+
+        "var method=(init&&init.method)||(input&&input.method)||'GET';"+
+        "return origFetch.apply(this,arguments).then(function(res){"+
+        "push(store.net,{method:String(method).toUpperCase(),url:String(url).slice(0,500),status:res.status,ok:res.ok,durationMs:Date.now()-t0,ts:Date.now()});return res;"+
+        "},function(err){"+
+        "push(store.net,{method:String(method).toUpperCase(),url:String(url).slice(0,500),status:0,ok:false,error:String(err&&err.message||err).slice(0,240),durationMs:Date.now()-t0,ts:Date.now()});throw err;"+
+        "});};}"+
+        "if(typeof XMLHttpRequest==='function'){var oOpen=XMLHttpRequest.prototype.open,oSend=XMLHttpRequest.prototype.send;"+
+        "XMLHttpRequest.prototype.open=function(m,u){this.__ivM=String(m||'GET').toUpperCase();this.__ivU=String(u||'').slice(0,500);return oOpen.apply(this,arguments);};"+
+        "XMLHttpRequest.prototype.send=function(){var xhr=this,t0=Date.now();"+
+        "xhr.addEventListener('loadend',function(){push(store.net,{method:xhr.__ivM||'GET',url:xhr.__ivU||'',status:xhr.status||0,ok:xhr.status>=200&&xhr.status<400,durationMs:Date.now()-t0,ts:Date.now()});});"+
+        "return oSend.apply(this,arguments);};}"+
+        "window.addEventListener('error',function(e){push(store.err,{level:'ERROR',message:String(e.message||'Script error').slice(0,600),source:String(e.filename||'').slice(0,240),line:e.lineno||0,ts:Date.now()});});"+
+        "window.addEventListener('unhandledrejection',function(e){var r=e&&e.reason;push(store.err,{level:'ERROR',message:'UnhandledRejection: '+String(r&&r.message||r||'').slice(0,500),source:'',line:0,ts:Date.now()});});"+
+        "})();";
 
     public ComputerBrowser(Context context,Listener listener){
         this.context=context;this.listener=listener;activityContext=new MutableContextWrapper(context);
@@ -123,13 +145,33 @@ public final class ComputerBrowser {
                 return null;
             }
             @Override public void onPageStarted(WebView view,String url,Bitmap icon){view.setVisibility(View.VISIBLE);surface.setBackgroundColor(Color.WHITE);generation++;observation="";navigationPending=true;baseScale=0;loading=true;progress=0;error="";emit();}
-            @Override public void onPageCommitVisible(WebView view,String url){if(Objects.equals(url,view.getUrl())){navigationPending=false;desktopViewport();emit();}}
-            @Override public void onPageFinished(WebView view,String url){if(!Objects.equals(url,view.getUrl()))return;loading=false;navigationPending=false;progress=100;observation="";if(baseScale<=0)baseScale=view.getScale();showPointer();CookieManager.getInstance().flush();emit();}
+            @Override public void onPageCommitVisible(WebView view,String url){if(Objects.equals(url,view.getUrl())){navigationPending=false;desktopViewport();injectDevtoolsHook();emit();}}
+            @Override public void onPageFinished(WebView view,String url){if(!Objects.equals(url,view.getUrl()))return;loading=false;navigationPending=false;progress=100;observation="";if(baseScale<=0)baseScale=view.getScale();injectDevtoolsHook();showPointer();CookieManager.getInstance().flush();emit();}
             @Override public void onScaleChanged(WebView view,float oldScale,float newScale){if(baseScale<=0&&!loading)baseScale=newScale;generation++;observation="";emit();}
             @Override public void onReceivedError(WebView view,WebResourceRequest request,WebResourceError failure){if(request.isForMainFrame()){loading=false;error=String.valueOf(failure.getDescription());emit();}}
             @Override public boolean onRenderProcessGone(WebView view,RenderProcessGoneDetail detail){epoch++;cancel();error="浏览器进程退出，请重新打开页面";loading=false;web=null;if(surface!=null){if(surface.getParent() instanceof ViewGroup)((ViewGroup)surface.getParent()).removeView(surface);surface.removeAllViews();surface=null;}view.destroy();emit();return true;}
         });
-        web.setWebChromeClient(new WebChromeClient(){@Override public void onProgressChanged(WebView view,int value){progress=value;if(value==100||value/20!=(value-1)/20)emit();}@Override public void onReceivedTitle(WebView view,String title){emit();}});
+        web.setWebChromeClient(new WebChromeClient(){
+            @Override public void onProgressChanged(WebView view,int value){progress=value;if(value==100||value/20!=(value-1)/20)emit();}
+            @Override public void onReceivedTitle(WebView view,String title){emit();}
+            @Override public boolean onConsoleMessage(ConsoleMessage cm){
+                if(cm!=null){
+                    try{
+                        JSONObject entry=new JSONObject()
+                            .put("level",cm.messageLevel()!=null?cm.messageLevel().name():"LOG")
+                            .put("message",String.valueOf(cm.message()).substring(0,Math.min(800,String.valueOf(cm.message()).length())))
+                            .put("source",cm.sourceId()!=null?cm.sourceId():"")
+                            .put("line",cm.lineNumber())
+                            .put("ts",System.currentTimeMillis());
+                        synchronized(consoleLogs){
+                            consoleLogs.addLast(entry);
+                            while(consoleLogs.size()>MAX_DEVTOOLS_LOGS)consoleLogs.removeFirst();
+                        }
+                    }catch(Exception ignored){}
+                }
+                return super.onConsoleMessage(cm);
+            }
+        });
         web.setDownloadListener((url,agent,disposition,mime,length)->{error="此版本暂不接管网页下载，可复制链接在系统浏览器下载";emit();});
         web.setOnTouchListener((view,event)->{if(!injecting){int action=event.getActionMasked();if(action==MotionEvent.ACTION_DOWN){humanTouch=true;humanActivity();}else if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){humanTouch=false;humanUntil=SystemClock.uptimeMillis()+650;emit();}}return false;});
         web.setVisibility(View.INVISIBLE);pointer=new Pointer(activityContext);surface.addView(web,new FrameLayout.LayoutParams(-1,-1));surface.addView(pointer,new FrameLayout.LayoutParams(-1,-1));
@@ -177,6 +219,8 @@ public final class ComputerBrowser {
             case "stop":humanActivity();if(web!=null)web.stopLoading();loading=false;navigationPending=false;break;
             case "desktop":humanActivity();desktop=a.optBoolean("enabled",true);context.getSharedPreferences("studio-browser",Context.MODE_PRIVATE).edit().putBoolean("desktop",desktop).apply();surface();configureDesktop();if(web.getUrl()!=null)web.reload();break;
             case "zoom":humanActivity();setZoom(a.has("scale")?a.getDouble("scale"):Math.max(.5,Math.min(3,zoom()*a.optDouble("factor",1))));break;
+            case "devtools":readDevtools(reply);return;
+            case "devtools_clear":clearDevtools();break;
             default:throw new IOException("未知浏览器操作");
         }emit();reply.done(true,state());}catch(Exception e){JSONObject value=new JSONObject();try{value.put("message",e.getMessage());}catch(JSONException ignored){}reply.done(false,value);}
     }
@@ -236,6 +280,38 @@ public final class ComputerBrowser {
     }
     private void configureDesktop(){if(web==null)return;String ua=WebSettings.getDefaultUserAgent(context);java.util.regex.Matcher m=java.util.regex.Pattern.compile("Chrome/[0-9.]+").matcher(ua);String version=m.find()?m.group():"Chrome/120.0.0.0";web.getSettings().setUserAgentString(desktop?"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "+version+" Safari/537.36":ua);}
     private void desktopViewport(){if(desktop&&web!=null)web.evaluateJavascript("(function(){var e=document.querySelector('meta[name=viewport]');if(!e){e=document.createElement('meta');e.name='viewport';document.head.append(e)}e.content='width=1280';})()",null);}
+    private void injectDevtoolsHook(){if(web!=null)try{web.evaluateJavascript(DEVTOOLS_HOOK_JS,null);}catch(Exception ignored){}}
+    private void clearDevtools(){synchronized(consoleLogs){consoleLogs.clear();}if(web!=null)try{web.evaluateJavascript("(function(){if(globalThis.__inkvoyDevtools){globalThis.__inkvoyDevtools.net=[];globalThis.__inkvoyDevtools.err=[];}})()",null);}catch(Exception ignored){}}
+    private void readDevtools(StudioRuntime.Reply reply){
+        JSONArray cArr=new JSONArray();
+        synchronized(consoleLogs){for(JSONObject item:consoleLogs)cArr.put(item);}
+        if(web==null){
+            try{reply.done(true,state().put("console",cArr).put("network",new JSONArray()));}catch(Exception e){reply.done(false,e.getMessage());}
+            return;
+        }
+        injectDevtoolsHook();
+        web.evaluateJavascript("JSON.stringify(globalThis.__inkvoyDevtools||{net:[],err:[]})",raw->{
+            try{
+                JSONArray netArr=new JSONArray();
+                Object decoded=new JSONTokener(raw).nextValue();
+                if(decoded instanceof String){
+                    JSONObject parsed=new JSONObject((String)decoded);
+                    JSONArray pNet=parsed.optJSONArray("net");
+                    if(pNet!=null)netArr=pNet;
+                    JSONArray pErr=parsed.optJSONArray("err");
+                    if(pErr!=null){
+                        for(int i=0;i<pErr.length();i++){
+                            JSONObject eObj=pErr.optJSONObject(i);
+                            if(eObj!=null)cArr.put(eObj);
+                        }
+                    }
+                }
+                reply.done(true,state().put("console",cArr).put("network",netArr));
+            }catch(Exception e){
+                try{reply.done(true,state().put("console",cArr).put("network",new JSONArray()));}catch(Exception ex){reply.done(false,ex.getMessage());}
+            }
+        });
+    }
     static String signatureOf(JSONObject value){return value.optString("url")+"|"+value.optJSONObject("viewport")+"|"+value.optJSONArray("elements");}
     static JSONObject findRef(JSONObject page,String ref){JSONArray es=page.optJSONArray("elements");if(es!=null)for(int i=0;i<es.length();i++){JSONObject e=es.optJSONObject(i);if(e!=null&&ref.equals(e.optString("ref")))return e;}return null;}
     static boolean sameViewport(JSONObject old,JSONObject live){if(old==null||live==null)return false;for(String k:new String[]{"width","height","scrollX","scrollY","scale"})if(Math.abs(old.optDouble(k,0)-live.optDouble(k,0))>(k.equals("scale")?.01:2))return false;return true;}
