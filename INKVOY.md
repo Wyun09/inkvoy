@@ -1,6 +1,6 @@
 # INKVOY.md — Inkvoy 项目指南
 
-> 当前版本：**1.2.7**（versionCode 57）· Android 8.0+（minSdk 26 / targetSdk 35）· arm64-v8a · GPL-3.0-only
+> 当前版本：**1.3.1**（versionCode 61）· Android 8.0+（minSdk 26 / targetSdk 35）· arm64-v8a · GPL-3.0-only
 
 Inkvoy 是运行在 Android 手机上的「本机直连」AI 工作台：Java WebView 壳 + 无框架 ESM 前端 + 本地 Loopback HTTP 桥，直接使用 `/system/bin/sh` 与手机工具链（无需 586 MB PRoot/Debian 镜像）。
 
@@ -53,7 +53,8 @@ npm ci                         # 安装依赖（esbuild / xterm / ajv / @modelco
 npm run build:assets           # 打包前端 → app/src/main/assets/
 node scripts/build-assets.mjs --debug   # 调试构建（不压缩 JS/CSS；打包 APK 前需重跑默认构建）
 npm test                       # Node 测试（64 个 *.test.mjs）
-node scripts/set-version.mjs 1.2.7 57   # 同步 version/versionCode（package.json、AndroidManifest.xml、pom）
+node scripts/set-version.mjs 1.3.1 61   # 同步 version/versionCode（package.json、AndroidManifest.xml、pom）
+node scripts/verify-version-sync.mjs    # 校验 version/versionCode 在 package.json、Manifest、hub.js、release-notes、README、CHANGELOG 中一致
 bash scripts/build-apk.sh      # 构建并签名 Lite APK（Linux/macOS/GitHub Actions/带 SDK 的 Android）
 ```
 
@@ -74,16 +75,16 @@ python3 scripts/provision-android-test.py
 mvn -f test/android-runtime/pom.xml -Dstudio.testApk=/abs/path/inkvoy-<version>-offline.apk test
 ```
 
-GitHub Actions：`.github/workflows/checks.yml`（`npm install` → `build:assets` → `test`）与 `build-apk.yml`（`npm install` → `npm test` → `bash scripts/build-apk.sh` → 上传 `dist/*.apk` artifact，不会自动创建 Release）。
+GitHub Actions：`.github/workflows/checks.yml`（`npm install` → `verify-version-sync.mjs` → `build:assets` → `test`）与 `build-apk.yml`（`npm install` → `verify-version-sync.mjs` → `npm test` → `bash scripts/build-apk.sh` → 上传 `dist/*.apk` artifact；推送 `v*` tag 时通过 softprops/action-gh-release 自动创建 Release 并上传 `inkvoy-X.Y.Z-lite.apk`、`inkvoy-latest.apk`、`*.sha256`）。
 
 ## 注意事项
 
 - **不要提交生成的资产**：`engine.bundle.js`、`app.css`、`*.worker.js`、`engine.html` 等由 `build:assets` 生成，改 `js/` 或 `js/ui/ocean.css` 后重跑；提 PR/发版前用默认（压缩）构建。
-- **版本号需同步**：`package.json`（可用 `node scripts/set-version.mjs` 一并更新 `app/src/main/AndroidManifest.xml` 与 `test/android-runtime/pom.xml`），并手动更新 `app/src/main/assets/release-notes.json`、`CHANGELOG.md`、`README.md` 的版本描述。
+- **版本号需同步**：`package.json`（可用 `node scripts/set-version.mjs` 一并更新 `app/src/main/AndroidManifest.xml` 与 `test/android-runtime/pom.xml`），并同步 `js/hub.js`、`app/src/main/assets/release-notes.json`、`CHANGELOG.md`、`README.md`、`README.en.md`；提交前运行 `node scripts/verify-version-sync.mjs` 校验（CI 也会跑）。
 - **无 Gradle**：APK 由 `aapt2` → `javac --release 8` → `d8 --min-api 26` → `zip` → `zipalign` → `apksigner` 手工组装；需要 bash（`mapfile`）、python3、JDK 17、Android SDK。缺少 SDK 会直接报错退出。
-- **签名**：未提供 `KEYSTORE_PATH/KEYSTORE_PASS/KEY_ALIAS` 时脚本会在 `build/signing/inkvoy-release.jks` 自动生成调试签名；正式私钥不公开、不入库。签名不同无法覆盖安装。
+- **签名**：未提供 `KEYSTORE_PATH/KEYSTORE_PASS` 时脚本会在 `build/signing/inkvoy-debug.jks` 自动生成临时调试签名；设置 `STRICT_SIGNING=1` 会强制要求已存在的 `KEYSTORE_PATH` 与显式 `KEYSTORE_PASS`。正式私钥不公开、不入库，签名不同无法覆盖安装。
 - **Lite 与 Offline**：默认 Lite（约 1.1 MB），不含运行时镜像；Offline 需要 `app/src/main/assets/runtime/debian-arm64.tar.gz` 与同目录 `manifest.json` 的尺寸/SHA-256 匹配（大文件不进普通 Git）。
 - **Android 13+ SELinux**：`app_data_file` 下的 `.termux/bin` 二进制不能直接 exec，必须经 `/system/bin/linker64` 调用；`host-env/env.sh` 会生成 curl/node/python3 等包装函数。MCP stdio 脚本被 app 拉起时不会继承 shell 函数，需自行 source `env.sh` 或直接调用 `linker64`。
 - **测试范围**：Node 测试覆盖核心逻辑与部分 UI（个别 UI 测试依赖 Playwright/Chromium 或 Edge）；`test/android-runtime` 需要真实构建的 offline APK；框架测试不等于真机验收。
-- **发布流程**：推送到 `main` 只触发 CI；发版需手动打 tag（`vX.Y.Z`）、创建 GitHub Release、上传 `inkvoy-vX.Y.Z.apk` 并设置 Latest。
+- **发布流程**：确认 `verify-version-sync.mjs` 与测试通过后，提交快照并推送 tag `vX.Y.Z`；`build-apk.yml` 会自动构建签名 APK 并创建 GitHub Release（Latest 跟随最新 tag）。需要时再补写 Release 说明。
 - **安全**：不要提交 `.github-token`、keystore、签名密码、`.env` 等敏感文件。
