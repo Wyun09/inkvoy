@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.3.2 (versionCode 62) — 2026-12-21
+- **通知栏实时进度与完工/待确认提醒**：升级 `BridgeService` 与 `BridgeRuntime.reportTaskProgress`，实时显示当前步数、执行工具与耗时，提供通知栏「停止任务」按钮，任务结束或需用户确认时弹出提醒。
+- **一键智能压缩上下文 + 多模型容灾切换**：加号菜单新增「一键智能压缩」；`js/providers.js` 与模型设置页新增「容灾备用模型」，主模型限流或超时重试耗尽后自动切换。
+- **工作区内置轻量 Git 面板 (`js/ui/git-panel.js`)**：支持状态解析、展开行级 Diff、单文件/全部暂存、AI 自动生成提交说明、`commit` / `pull` / `push`、分支切换与一键初始化仓库。
+
 ## v1.3.1 (versionCode 61) — 2026-12-21
 - **修复长会话与流式输出不回显**：补齐 `js/ui/chat-markdown.js` 对 `renderCodeLines` 与 `applyTrailingGradient` 的导出以及 `js/ui/chat-view.js` 的导入，修复含 Diff 卡片的长会话渲染中断问题。
 - **超长会话存储扩容**：将 `EncryptedStateStore` / `BridgeRuntime` 本地会话存储上限从 4 MB 提升至 24 MB，并加固 `LocalState` 防止单次超限锁死。
@@ -24,7 +29,7 @@
 - **AI 代码编辑可视化 Diff 与检查点 (`/undo`)**：每次 `write_file` 前自动快照，聊天内展示 `+N / -M` 变更卡片、可展开 Diff、单文件撤回、本轮一键回退及 `/undo` 撤回上一轮修改与对话。
 - **内置开发浏览器轻量 DevTools**：`ComputerBrowser` 原生捕获 `Console` 日志/未捕获异常与 `fetch`/`XHR` 请求，底部抽屉支持「一键发给 AI 排查」。
 
-All notable changes to **Inkvoy** (Android Host-Direct Lite series, `v1.0.0` – `v1.3.1`) are documented below.
+All notable changes to **Inkvoy** (Android Host-Direct Lite series, `v1.0.0` – `v1.3.2`) are documented below.
 
 ---
 

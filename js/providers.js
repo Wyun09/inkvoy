@@ -78,6 +78,14 @@ export function createProviders({native=globalThis.NativeBridge,save,initial={},
      if(profile.kind==='openai-account')response.usage_meta.source='openai_account';
      return response;
     }catch(error){
+     if(!state.cancelled&&attempt>=delays.length&&!receivedAny&&!body.__fallbackTried&&isTransientError(error)){
+      const fbId=getFallbackId();
+      const fb=fbId&&fbId!==profile.id?profiles.find(p=>p.id===fbId):null;
+      if(fb){
+       onProgress?.({phase:'reconnecting',content:'',reasoning:'',attempt:1,maxAttempts:1,fallbackName:fb.name||fb.model});
+       return await request(id+'-fb',{...body,__fallbackTried:true},onProgress,fb);
+      }
+     }
      if(state.cancelled||attempt>=delays.length||receivedAny||!isTransientError(error))throw error;
      onProgress?.({phase:'reconnecting',content:'',reasoning:'',attempt:attempt+1,maxAttempts:delays.length});
      await new Promise((resolve,reject)=>{
@@ -211,5 +219,8 @@ export function createProviders({native=globalThis.NativeBridge,save,initial={},
   }
   return null;
  }
- return {snapshot,current,upsert,select,remove,request,models,catalog,discover,event,cancel,search,quickComplete,hasDeepSeekSearch:()=>hasSearchApi(),hasSearchApi,searchProviderLabel,getSearchConfig,setSearchConfig,cancelModels(){for(const [id,p]of pending)if(p.operation==='models'&&!p.background)cancel(id);},profile:id=>{const p=profiles.find(p=>p.id===id);return p?{...p}:null;}};
+ const FALLBACK_KEY='inkvoy-fallback-profile-v1';
+ function getFallbackId(){try{return String(globalThis.localStorage?.getItem(FALLBACK_KEY)||'').trim();}catch{return '';}}
+ function setFallbackId(id){const v=String(id||'').trim();try{if(v)globalThis.localStorage?.setItem(FALLBACK_KEY,v);else globalThis.localStorage?.removeItem(FALLBACK_KEY);}catch{}onChange(snapshot());return v;}
+ return {snapshot,current,upsert,select,remove,request,models,catalog,discover,event,cancel,search,quickComplete,hasDeepSeekSearch:()=>hasSearchApi(),hasSearchApi,searchProviderLabel,getSearchConfig,setSearchConfig,getFallbackId,setFallbackId,cancelModels(){for(const [id,p]of pending)if(p.operation==='models'&&!p.background)cancel(id);},profile:id=>{const p=profiles.find(p=>p.id===id);return p?{...p}:null;}};
 }

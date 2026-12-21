@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createClient } from '../js/client.js';
+import { parseGitStatusPorcelain } from '../js/ui/git-panel.js';
 import { createAgentTools } from '../js/agent-tools.js';
 import { highlightCode } from '../js/ui/syntax.js';
 import { extractLinks, extractArtifacts, renderMarkdown } from '../js/ui/chat-view.js';
@@ -146,4 +147,23 @@ test('importSession restores exported single session, multi-session backup, and 
   assert.equal(r2.session.title, '数组导入测试');
 
   assert.throws(() => client.importSession('{bad json'), /JSON 格式无效/);
+});
+
+test('parseGitStatusPorcelain accurately parses branch, ahead/behind, staged/unstaged and untracked files', () => {
+  const sample = [
+    '## main...origin/main [ahead 2, behind 1]',
+    'M  js/client.js',
+    ' M js/ui/studio.js',
+    '?? js/ui/git-panel.js',
+    'D  old.txt',
+  ].join('\n');
+  const parsed = parseGitStatusPorcelain(sample);
+  assert.equal(parsed.branch, 'main');
+  assert.equal(parsed.ahead, 2);
+  assert.equal(parsed.behind, 1);
+  assert.equal(parsed.files.length, 4);
+  assert.equal(parsed.files[0].staged, true);
+  assert.equal(parsed.files[1].staged, false);
+  assert.equal(parsed.files[2].untracked, true);
+  assert.equal(parsed.files[3].code, 'D');
 });

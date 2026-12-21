@@ -441,6 +441,16 @@ public final class BridgeRuntime implements LoopbackServer.Dispatcher {
         @JavascriptInterface public void ready() {
             main.post(() -> { if (!current() || !trustedEngine()) return; ready = true; state = "引擎就绪"; if (requestedStart) start(); changed(); main.postDelayed(() -> inspectPage(), 1200); });
         }
+        @JavascriptInterface public void reportTaskProgress(String title, String detail, boolean running, boolean alert) {
+            main.post(() -> {
+                if (!current() || !trustedEngine()) return;
+                if (context instanceof BridgeService) {
+                    BridgeService svc = (BridgeService) context;
+                    svc.updateTaskNotification(title, detail, running);
+                    if (alert) svc.notifyAlert(title, detail);
+                }
+            });
+        }
         @JavascriptInterface public void uiAction(String action, String raw) {
             main.post(() -> {
                 if (!current() || !trustedEngine()) return;

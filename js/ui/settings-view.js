@@ -193,6 +193,14 @@ export function createSettingsView(container, {
     if (homeBadge) homeBadge.textContent = cur ? 'API' : '网页';
     if (homeProvVal) homeProvVal.textContent = snap.profiles?.length ? `${snap.profiles.length} 个接口` : '默认';
 
+    const fbSel = q('#s-fallback-select');
+    if (fbSel) {
+      const curFb = providers.getFallbackId?.() || '';
+      const profs = Array.isArray(snap.profiles) ? snap.profiles : [];
+      fbSel.innerHTML = `<option value="">关闭</option>` + profs.map(p =>
+        `<option value="${esc(p.id)}"${p.id === curFb ? ' selected' : ''}>${esc(p.name || p.model)}</option>`
+      ).join('');
+    }
     const group = q('#s-providers-group');
     const list = q('#s-providers-list');
     if (!group || !list) return;
@@ -744,7 +752,12 @@ export function createSettingsView(container, {
   // Event bindings
   q('#s-ds-login').addEventListener('click', () => openSurface('browser'));
   q('#s-ds-check').addEventListener('click', () => { uiAction('inspect'); showToast('正在检测 DeepSeek 登录状态…'); });
-  q('#s-use-web').addEventListener('click', () => { providers.select(''); renderProviders(); showToast('已切回 DeepSeek 网页通道'); });
+  q('#s-fallback-select')?.addEventListener('change', (e) => {
+    const val = e.target.value || '';
+    providers.setFallbackId?.(val);
+    toast(val ? '已设置容灾备用模型' : '已关闭自动容灾切换');
+  });
+    q('#s-use-web').addEventListener('click', () => { providers.select(''); renderProviders(); showToast('已切回 DeepSeek 网页通道'); });
   q('#s-acct-login').addEventListener('click', async () => {
     try {
       const res = await native('account.begin');

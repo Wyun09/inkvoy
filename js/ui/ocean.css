@@ -7074,3 +7074,74 @@ body[data-theme="dark"] .comp-dt-row {
 [data-theme="dark"] .side-import-pill {
   background: rgba(255, 255, 255, 0.08); color: #CBD5E1;
 }
+
+/* v1.3.2 Ceramic-White Git Panel & Fallback Select */
+.s-select-compact {
+  height: 32px; max-width: 150px; padding: 0 10px; border-radius: 10px;
+  background: var(--surface-alt, #F3F5F8); color: var(--ink);
+  border: none; font-size: 13px; font-weight: 500; outline: none;
+}
+[data-theme="dark"] .s-select-compact { background: rgba(255, 255, 255, 0.08); color: #E2E8F0; }
+
+.ws-git-pane { padding: 10px 14px 24px; overflow-y: auto; }
+.ws-git-shell { display: flex; flex-direction: column; gap: 12px; }
+.ws-git-head {
+  background: var(--surface-alt, #F4F6F9); border-radius: 16px; padding: 12px 14px;
+  display: flex; flex-direction: column; gap: 10px;
+}
+.ws-git-branch-row, .ws-git-actions-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ws-git-branch-pill {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px;
+  background: #FFFFFF; color: var(--ink); font-size: 13px;
+}
+.ws-git-sync-meta { font-size: 12px; color: var(--ink-soft); }
+.ws-git-select {
+  height: 30px; padding: 0 10px; border-radius: 999px; border: none;
+  background: #FFFFFF; color: var(--ink); font-size: 12px; font-weight: 500;
+}
+.ws-git-empty {
+  background: var(--surface-alt, #F4F6F9); border-radius: 16px; padding: 24px 18px;
+  text-align: center; display: flex; flex-direction: column; align-items: center; gap: 8px;
+}
+.ws-git-empty-title { font-size: 15px; font-weight: 600; color: var(--ink); }
+.ws-git-empty-sub { font-size: 13px; color: var(--ink-soft); max-width: 280px; line-height: 1.5; }
+.ws-git-commit-card {
+  background: var(--surface-alt, #F4F6F9); border-radius: 16px; padding: 12px;
+  display: flex; flex-direction: column; gap: 10px;
+}
+.ws-git-textarea {
+  width: 100%; resize: vertical; border: none; outline: none; border-radius: 12px;
+  background: #FFFFFF; color: var(--ink); padding: 10px 12px; font-size: 13.5px; line-height: 1.45;
+  box-sizing: border-box;
+}
+.ws-git-commit-bar { display: flex; align-items: center; gap: 8px; }
+.ws-git-section-head {
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 12.5px; font-weight: 600; color: var(--ink-soft); padding: 2px 4px;
+}
+.ws-git-file-list { display: flex; flex-direction: column; gap: 8px; }
+.ws-git-file-card { background: var(--surface-alt, #F4F6F9); border-radius: 14px; overflow: hidden; }
+.ws-git-file-row { display: flex; align-items: center; gap: 8px; padding: 10px 12px; }
+.ws-git-badge {
+  width: 22px; height: 22px; border-radius: 7px; flex-shrink: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 11.5px; font-weight: 700; background: #E2E8F0; color: #334155;
+}
+.ws-git-badge.is-add { background: #DCFCE7; color: #166534; }
+.ws-git-badge.is-del { background: #FEE2E2; color: #991B1B; }
+.ws-git-badge.is-mod { background: #DBEAFE; color: #1E40AF; }
+.ws-git-file-btn {
+  flex: 1; min-width: 0; border: none; background: transparent; text-align: left;
+  display: flex; flex-direction: column; gap: 2px; padding: 0; cursor: pointer;
+}
+.ws-git-file-path { font-size: 13px; font-weight: 500; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-git-file-state { font-size: 11px; color: var(--ink-soft); }
+.ws-git-diff-box { padding: 0 10px 10px; max-height: 260px; overflow: auto; }
+.ws-git-diff-empty { font-size: 12px; color: var(--ink-soft); padding: 8px 4px; }
+[data-theme="dark"] .ws-git-head,
+[data-theme="dark"] .ws-git-empty,
+[data-theme="dark"] .ws-git-commit-card,
+[data-theme="dark"] .ws-git-file-card { background: rgba(255, 255, 255, 0.06); }
+[data-theme="dark"] .ws-git-branch-pill,
+[data-theme="dark"] .ws-git-select,
+[data-theme="dark"] .ws-git-textarea { background: rgba(15, 23, 42, 0.72); color: #F1F5F9; }

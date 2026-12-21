@@ -134,6 +134,7 @@ export function buildStudioShellHtml(dark = false) {
                 ${svgIcon('arrowLeft', 'ic xs')}<span>会话与上下文</span>
               </button>
               <button type="button" class="tool-pop-item" id="sheet-compact">${svgIcon('refresh', 'ic sm')}<span>上下文管理</span><span class="ctx-badge-pct" id="pop-ctx-pct">0%</span></button>
+              <button type="button" class="tool-pop-item" id="pop-quick-compact">${svgIcon('spark', 'ic sm')}<span>一键智能压缩</span></button>
               <button type="button" class="tool-pop-item" id="sheet-export-md">${svgIcon('download', 'ic sm')}<span>导出对话 Markdown</span></button>
             </div>
 

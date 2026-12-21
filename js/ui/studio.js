@@ -129,6 +129,13 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
 
   const fileManager = createFileManager({
     pageEl: $('page-files'),
+    generateCommitMessage: async (diffText) => {
+      const msgs = [
+        { role: 'system', content: 'You are a concise Git commit message generator. Output a single-line Conventional Commit message in Chinese (or concise English prefix + Chinese summary, max 60 chars). Output ONLY the commit message, no quotes, no markdown.' },
+        { role: 'user', content: `Generate a commit message for these changes:\n${diffText}` }
+      ];
+      return await providers.quickComplete(msgs);
+    },
     native,
     getProject,
     getSessionDir: () => client.current()?.sessionDir || '',
@@ -173,10 +180,6 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
     onOpenLink: (url) => {
       if (globalThis.NativeBridge?.uiAction) uiAct('open-link', { url });
       else window.open(url, '_blank', 'noopener,noreferrer');
-    },
-    onStarter: (promptText) => {
-      $('chat-input').value = promptText;
-      $('chat-form').requestSubmit();
     },
     onRevertFile: async (cpId, filePath) => {
       if (!confirm(`确定撤回对 ${filePath} 的修改吗？`)) return;
@@ -679,6 +682,16 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
     client.settings({ search: !s.settings.search });
     toast(s.settings.search ? '已开启联网搜索' : '已关闭联网搜索');
     closeToolPop();
+  });
+  $('pop-quick-compact')?.addEventListener('click', async () => {
+    closeToolsMenu();
+    try {
+      toast('正在智能提炼历史上下文…');
+      const cp = await client.compact();
+      toast(`上下文压缩完成（原约 ${Math.round((cp?.before || 0) / 1000)}k tok）`);
+    } catch (e) {
+      toast(e?.message || '当前无需压缩或压缩失败');
+    }
   });
   $('sheet-compact').addEventListener('click', () => {
     openContextSheet();

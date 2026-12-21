@@ -1,4 +1,5 @@
 import { svgIcon, fileIconName } from './icons.js';
+import { mountGitPanel } from './git-panel.js';
 import { escapeHtml } from './chat-view.js';
 import { highlightCode } from './syntax.js';
 
@@ -33,7 +34,7 @@ export function createFileManager({
   pageEl,
   native,
   getProject,
-  getSessionDir = () => '',
+  getSessionDir = () => '', generateCommitMessage = null,
   getSessionTitle = () => '当前会话',
   notify,
   onImport,
@@ -65,7 +66,8 @@ export function createFileManager({
           <div class="ws-seg" id="ws-scope-seg" role="tablist" aria-label="工作区视图">
             <button type="button" class="ws-seg-btn active" data-wstab="session" role="tab" aria-selected="true">当前会话</button>
             <button type="button" class="ws-seg-btn" data-wstab="root" role="tab" aria-selected="false">根目录</button>
-            <button type="button" class="ws-seg-btn" data-wstab="toolchain" role="tab" aria-selected="false">本机工具链</button>
+            <button type="button" class="ws-seg-btn" data-wstab="git" role="tab" aria-selected="false">Git</button>
+            <button type="button" class="ws-seg-btn" data-wstab="toolchain" role="tab" aria-selected="false">工具链</button>
           </div>
         </div>
       </div>
@@ -103,6 +105,9 @@ export function createFileManager({
         <div class="ws-code-viewer" id="fm-code-viewer"></div>
         <textarea class="ws-code-editor" id="fm-textarea" spellcheck="false" hidden></textarea>
       </div>
+
+      <!-- GIT PANEL PANE -->
+      <div class="ws-pane ws-git-pane" id="ws-pane-git" hidden></div>
 
       <!-- TOOLCHAIN MANAGEMENT PANE -->
       <div class="ws-pane ws-toolchain-pane" id="ws-pane-toolchain" hidden>
@@ -161,6 +166,8 @@ export function createFileManager({
   const paneFilesEl = $('ws-pane-files');
   const editorEl = $('fm-editor');
   const paneTcEl = $('ws-pane-toolchain');
+  const paneGitEl = $('ws-pane-git');
+  const gitPanel = mountGitPanel(paneGitEl, { native, getProject, getSessionDir, generateCommitMessage, notify });
   const viewerEl = $('fm-code-viewer');
   const textareaEl = $('fm-textarea');
 
@@ -184,8 +191,9 @@ export function createFileManager({
       btn.setAttribute('aria-selected', String(active));
     });
     const inEditor = Boolean(openPath);
-    paneFilesEl.hidden = activeTab === 'toolchain' || inEditor;
+    paneFilesEl.hidden = activeTab === 'toolchain' || activeTab === 'git' || inEditor;
     editorEl.hidden = !inEditor;
+    paneGitEl.hidden = activeTab !== 'git' || inEditor;
     paneTcEl.hidden = activeTab !== 'toolchain' || inEditor;
   }
 
@@ -394,6 +402,11 @@ export function createFileManager({
       activeTab = next;
       searchQuery = '';
       if ($('ws-search-input')) $('ws-search-input').value = '';
+      if (activeTab === 'git') {
+        syncScopeUI();
+        void gitPanel.refresh(true);
+        return;
+      }
       currentDir = getBaseDir();
       void refresh(currentDir);
     });

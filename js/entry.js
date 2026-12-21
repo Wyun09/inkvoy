@@ -93,7 +93,36 @@ const client = createClient({
   generateTitle:async(messages)=>{const raw=await providers.quickComplete(messages);if(raw)return raw;try{const r=await requestWeb('title-'+Date.now(),{model:'deepseek-web',conversation_id:'studio-title-'+Date.now(),messages,stream:false,web_search:false,reasoning_effort:'off',bridge_output_mode:'stable'},()=>{});return String(r?.choices?.[0]?.message?.content||'').trim();}catch{return null;}},
   cancel:id=>{if(!providers.cancel(id))engine.cancel(id,false);},serialize:encodeState,saveState:raw=>saveLocal('client', raw),
   confirmToolExecution:(risk,session)=>window.StudioUI?.confirmHighRisk?window.StudioUI.confirmHighRisk(risk,session):Promise.resolve('once'),
-  onChange:state=>state.active?renderClient(state):renderClient.flush(state),
+  onChange:state=>{
+    if(state.active)renderClient(state);else renderClient.flush(state);
+    try{
+      if(globalThis.NativeBridge?.reportTaskProgress){
+        const cur=state.sessions?.find(x=>x.id===state.selected);
+        const running=Boolean(state.active);
+        const prevRunning=Boolean(globalThis.__ivPrevRunning);
+        const now=Date.now();
+        if(running&&cur){
+          const step=cur.step||1;
+          const toolName=cur.tool?.name?` · ${cur.tool.name}`:'';
+          const elapsed=cur.generationStartedAt?` · ${Math.max(1,Math.round((now-cur.generationStartedAt)/1000))}s`:'';
+          const title=cur.title?`Inkvoy · ${cur.title.slice(0,22)}`:'Inkvoy 任务运行中';
+          const statusTxt=cur.status==='tools'?`第 ${step} 步 · 执行工具${toolName}`:cur.status==='compacting'?'正在智能压缩上下文…':`第 ${step} 步 · 思考与生成中${elapsed}`;
+          if(!prevRunning||statusTxt!==globalThis.__ivLastNotifTxt||now-(globalThis.__ivLastNotifAt||0)>=2500){
+            globalThis.__ivLastNotifTxt=statusTxt;globalThis.__ivLastNotifAt=now;
+            NativeBridge.reportTaskProgress(title,statusTxt,true,false);
+          }
+        }else if(prevRunning){
+          const st=cur?.status||'completed';
+          const title=cur?.title?cur.title.slice(0,26):'Inkvoy';
+          const alertMsg=st==='needs_input'?'任务等待你的确认或补充信息':st==='failed'?'任务执行遇到问题，请点击查看':st==='budget'?'已达本轮步数上限，点击继续':st==='cancelled'?'任务已停止':'任务已完成，点击查看结果';
+          const shouldAlert=st!=='cancelled';
+          globalThis.__ivLastNotifTxt='';
+          NativeBridge.reportTaskProgress(shouldAlert?`Inkvoy · ${title}`:'Inkvoy',shouldAlert?alertMsg:'本机接口 127.0.0.1:8787 · 点击查看网页与状态',false,shouldAlert);
+        }
+        globalThis.__ivPrevRunning=running;
+      }
+    }catch{}
+  },
 });
 let inspecting = false;
 globalThis.AndroidEngine = {

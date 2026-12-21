@@ -135,6 +135,19 @@ export function buildSettingsShellHtml({ presets, builtinSkills, toastStyles, pr
             <div id="s-providers-list"></div>
           </div>
 
+          <div class="s-group" id="s-fallback-group">
+            <div class="s-row">
+              <span class="s-row-ic">${svgIcon('shield', 'ic sm')}</span>
+              <div class="s-row-info">
+                <div class="s-row-title">容灾备用模型</div>
+                <div class="s-row-sub">主接口限流 (429) 或超时重试失败后自动切换</div>
+              </div>
+              <select id="s-fallback-select" class="s-select-compact" aria-label="容灾备用模型">
+                <option value="">关闭</option>
+              </select>
+            </div>
+          </div>
+
           <div class="s-sec-title">添加自定义 API</div>
           <div class="s-group s-form-card">
             <div class="s-presets" id="s-presets">
