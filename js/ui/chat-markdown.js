@@ -92,7 +92,7 @@ export function extractArtifacts(turn) {
   return [...map.values()].slice(0, 12);
 }
 
-function renderCodeLines(code, lang) {
+export function renderCodeLines(code, lang) {
   const html = highlightCode(code, lang);
   const rawLines = String(code || '').split('\n');
   const lines = html.split('\n');
@@ -243,7 +243,7 @@ export function renderMarkdown(markdown, streaming = false) {
 }
 
 // Multi-line tidal fade-in (~72 visible chars across 2-3 lines)
-function applyTrailingGradient(container, tailLen = 72) {
+export function applyTrailingGradient(container, tailLen = 72) {
   if (tailLen <= 0) return;
   const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, {
     acceptNode(node) {

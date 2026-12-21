@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.3.1 (versionCode 61) — 2026-12-21
+- **修复长会话与流式输出不回显**：补齐 `js/ui/chat-markdown.js` 对 `renderCodeLines` 与 `applyTrailingGradient` 的导出以及 `js/ui/chat-view.js` 的导入，修复含 Diff 卡片的长会话渲染中断问题。
+- **超长会话存储扩容**：将 `EncryptedStateStore` / `BridgeRuntime` 本地会话存储上限从 4 MB 提升至 24 MB，并加固 `LocalState` 防止单次超限锁死。
+
 ## v1.3.0 (versionCode 60) — 2026-12-21
 - **修复侧边栏「导入」按钮点击无响应**：修正 `js/ui/studio.js` 中 `uiAction('import-chat')` 误写为未定义标识符的问题（改为 `uiAct('import-chat')`），并补齐导入完成后的应用内 Toast 提示。
 
@@ -20,7 +24,7 @@
 - **AI 代码编辑可视化 Diff 与检查点 (`/undo`)**：每次 `write_file` 前自动快照，聊天内展示 `+N / -M` 变更卡片、可展开 Diff、单文件撤回、本轮一键回退及 `/undo` 撤回上一轮修改与对话。
 - **内置开发浏览器轻量 DevTools**：`ComputerBrowser` 原生捕获 `Console` 日志/未捕获异常与 `fetch`/`XHR` 请求，底部抽屉支持「一键发给 AI 排查」。
 
-All notable changes to **Inkvoy** (Android Host-Direct Lite series, `v1.0.0` – `v1.3.0`) are documented below.
+All notable changes to **Inkvoy** (Android Host-Direct Lite series, `v1.0.0` – `v1.3.1`) are documented below.
 
 ---
 

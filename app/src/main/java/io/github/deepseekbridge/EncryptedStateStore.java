@@ -12,7 +12,7 @@ import javax.crypto.SecretKey;
 /** Bounded, authenticated and atomic local state. The key is supplied by the
  * Android Keystore in production; host tests use an isolated generated key. */
 public final class EncryptedStateStore {
-    public static final int MAX_BYTES = 4 * 1024 * 1024;
+    public static final int MAX_BYTES = 24 * 1024 * 1024;
     private static final byte[] MAGIC = { 68, 83, 72, 49 };
     private final File file;
     private final SecretKey key;

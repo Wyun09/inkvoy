@@ -1,5 +1,5 @@
 import { svgIcon, fileIconName, toolIconName } from './icons.js';
-import { escapeHtml, extractLinks, extractArtifacts, renderMarkdown, syncProseBlocks } from './chat-markdown.js';
+import { escapeHtml, extractLinks, extractArtifacts, renderCodeLines, renderMarkdown, applyTrailingGradient, syncProseBlocks } from './chat-markdown.js';
 export { escapeHtml, extractLinks, extractArtifacts, renderMarkdown };
 import { replyTurns, TOOL_LABELS, STATUS_LABELS } from './reply-model.js';
 

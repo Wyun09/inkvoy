@@ -37,7 +37,7 @@ public final class LocalState {
         if (!available) return false;
         if (cached.equals(value)) return true;
         try { store.save(value); cached = value; return true; }
-        catch (Exception error) { state(false, "write_failed"); return false; }
+        catch (Exception error) { if (error.getMessage() == null || !error.getMessage().contains("exceeds limit")) state(false, "write_failed"); return false; }
     }
     private void state(boolean ok, String reason) { available = ok; diagnostic = "{\"available\":" + ok + ",\"encrypted\":" + ok + ",\"reason\":\"" + reason + "\"}"; }
     public String status() { return diagnostic; }

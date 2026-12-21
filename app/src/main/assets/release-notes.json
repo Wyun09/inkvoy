@@ -1,13 +1,14 @@
 {
   "appId": "inkvoy",
   "name": "Inkvoy",
-  "version": "1.3.0",
-  "versionCode": 60,
+  "version": "1.3.1",
+  "versionCode": 61,
   "releasedAt": "2026-12-21",
-  "title": "修复侧边栏导入按钮无响应并完善 JSON 会话一键恢复",
-  "notes": "修复侧边栏「导入」按钮调用未定义函数导致点击无响应的问题，确保侧边栏与设置页均可稳定拉起系统文件选择器一键恢复导出的 JSON 会话。",
+  "title": "修复长会话及流式回复不回显问题，提升本地会话存储上限至 24 MB",
+  "notes": "修复 v1.2.8 拆分 chat-markdown.js 时漏导出 renderCodeLines 与 applyTrailingGradient 导致含 Diff 卡片的长会话及流式输出渲染中断的问题；同时将本地加密会话存储上限从 4 MB 提升至 24 MB 并防止单次超限锁死保存。",
   "changelog": [
-    "修复侧边栏顶部「导入」按钮点击无响应的问题（studio.js 误写 uiAction 为本地 uiAct 导致 ReferenceError）",
-    "补齐原生导入完成后的应用内 Toast 反馈，导入单会话、多会话备份或纯消息数组后自动切换到恢复的会话"
+    "修复 chat-view.js 缺失 renderCodeLines 与 applyTrailingGradient 导入导致的 ReferenceError（彻底解决含代码修改卡片的长会话无法回显及流式输出中断的问题）",
+    "将 EncryptedStateStore 与 BridgeRuntime 的本地会话存储上限从 4 MB 提升至 24 MB，修复超长多轮工具会话保存失败的问题",
+    "加固 LocalState.java：单次写入超限时不再永久将本地存储置为不可用状态"
   ]
 }
