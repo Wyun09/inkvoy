@@ -1,10 +1,16 @@
 # Changelog
 
-## v1.3.3 (versionCode 63) — 2026-12-21
-- **Phone-Use 升级 + Set-of-Mark（SoM）视觉编号定位**：新增 `som_screenshot` 在截屏上自动叠加控件编号（无障碍树缺失时自动切换 4x6 坐标网格），支持按编号精准点击/长按/输入，并内置支付/转账/删除等高危动作确认拦截。
-- **系统通知流接入**：新增 `NotificationBridgeService` 与 `device_notifications` 工具，授权后支持自动提取最新短信/应用验证码（`latest_otp`）与通知过滤，设置页同步提供通知使用权状态与一键跳转。
-- **AI 浏览器界面重构**：采用纯陶瓷白单行顶栏 + 全屏视口 + 底部导航坞（后退/前进/刷新/AI 分析此页/DevTools/更多工具），收纳端口与扩展面板并自动同步原生 WebView 区域。
-- **修复**：加号菜单内「一键智能压缩」点击无反应的问题（`closeToolsMenu` 笔误修复为 `closeToolPop`）。
+## v1.3.4 (2026-12-21 · versionCode 64)
+
+- **离线结构化 LaTeX 公式渲染**：新增 `js/ui/chat-math.js`，零外部依赖实现行内 `\(...\)` / `$...$` 与块级 `\[...\]` / `$$...$$` 数学公式结构化渲染，支持分式、根号、上下标、求和/积分上下限、矩阵/分段函数、希腊字母与向量修饰。
+- **修复紧邻正文 Markdown 表格未渲染**：修正 `chat-markdown.js` 段落扫描循环，正文后无空行直接跟 `|---|---|` 表格时可正常渲染为结构化表格，并让流式输出渐变避开公式节点。
+
+## v1.3.3 (2026-12-21 · versionCode 63)
+
+- **修复一键智能压缩**：修复 `+` 菜单中「一键智能压缩」因 `closeToolsMenu()` 未定义导致点击无反应的 Bug（改为 `closeToolPop()`）。
+- **Phone-Use SoM 视觉编号定位与高危拦截**：`AppControlService` 新增 `som_screenshot`（在截屏上叠加 `[1..N]` 控件编号，并在无障碍树不足的 Flutter/WebView/Canvas 界面自动切换 4x6 坐标网格），支持按 `mark` 编号点击/长按/输入，并内置支付、转账、删除、卸载等敏感动作确认拦截。
+- **系统通知流与验证码自动提取**：新增 `NotificationBridgeService` 与 `device_notifications` 工具（`status` / `list` / `latest_otp`），在「设置 → App 操控」页新增通知使用权状态检测与系统授权跳转。
+- **AI 浏览器界面重构**：重做 `#page-computer` 与 `#page-browser` 为纯陶瓷白单行顶栏 + 全屏视口 + 底部导航坞（后退/前进/刷新/AI 分析此页/DevTools/更多工具），展开面板自动同步原生 WebView 尺寸。
 
 ## v1.3.2 (versionCode 62) — 2026-12-21
 - **通知栏实时进度与完工/待确认提醒**：升级 `BridgeService` 与 `BridgeRuntime.reportTaskProgress`，实时显示当前步数、执行工具与耗时，提供通知栏「停止任务」按钮，任务结束或需用户确认时弹出提醒。

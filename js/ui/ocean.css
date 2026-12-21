@@ -7364,3 +7364,207 @@ body[data-theme="dark"] .comp-ask-btn {
   background: #1f2430;
 }
 .comp-ask-btn:active { opacity: 0.78; }
+
+
+/* ===== Structural LaTeX Math Renderer (v1.3.4) ===== */
+.math-inline {
+  display: inline-flex;
+  align-items: baseline;
+  font-family: "Times New Roman", "STIX Two Math", "Cambria Math", Georgia, serif;
+  font-size: 1.04em;
+  line-height: 1.25;
+  padding: 0 1.5px;
+  vertical-align: baseline;
+  color: var(--ink);
+}
+.math-block {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  font-family: "Times New Roman", "STIX Two Math", "Cambria Math", Georgia, serif;
+  font-size: 1.14em;
+  line-height: 1.4;
+  margin: 10px 0;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #f6f8fb;
+  color: var(--ink);
+}
+body[data-theme="dark"] .math-block {
+  background: #1b202b;
+}
+.m-var {
+  font-style: italic;
+  font-family: inherit;
+}
+.m-num-lit, .m-rm, .m-func, .m-sym, .m-bb, .m-char {
+  font-style: normal;
+}
+.m-func {
+  padding: 0 1px;
+}
+.m-text {
+  font-family: var(--font-sans, system-ui, sans-serif);
+  font-style: normal;
+  font-size: 0.92em;
+  padding: 0 2px;
+}
+.m-bf {
+  font-weight: 700;
+  font-style: normal;
+}
+.m-cal {
+  font-style: italic;
+  font-family: Georgia, serif;
+}
+.m-op {
+  padding: 0 0.22em;
+  font-style: normal;
+}
+.m-punct {
+  padding-right: 0.18em;
+}
+.m-sp-thin { display: inline-block; width: 0.18em; }
+.m-sp-med { display: inline-block; width: 0.28em; }
+.m-sp-quad { display: inline-block; width: 0.9em; }
+.m-sp-qquad { display: inline-block; width: 1.6em; }
+.m-frac {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  vertical-align: middle;
+  margin: 0 0.14em;
+  line-height: 1.15;
+  font-size: 0.92em;
+}
+.m-frac.is-compact { font-size: 0.8em; }
+.m-fnum {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  padding: 0 0.22em 0.1em;
+  border-bottom: 1.15px solid currentColor;
+  width: 100%;
+  box-sizing: border-box;
+}
+.m-frac.is-noline .m-fnum {
+  border-bottom: none;
+}
+.m-fden {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  padding: 0.12em 0.22em 0;
+}
+.m-sqrt {
+  display: inline-flex;
+  align-items: stretch;
+  vertical-align: baseline;
+  margin: 0 0.08em;
+}
+.m-root-deg {
+  font-size: 0.65em;
+  margin-right: -0.22em;
+  align-self: flex-start;
+  line-height: 1;
+}
+.m-rad {
+  font-size: 1.16em;
+  line-height: 1.05;
+  padding-right: 0.04em;
+  user-select: none;
+}
+.m-radicand {
+  display: inline-flex;
+  align-items: baseline;
+  border-top: 1.15px solid currentColor;
+  padding: 0.06em 0.16em 0 0.1em;
+  margin-top: 0.05em;
+}
+.m-sup-only, .m-sub-only {
+  font-size: 0.72em;
+  line-height: 1;
+  position: relative;
+}
+.m-sup-only { vertical-align: super; top: -0.15em; }
+.m-sub-only { vertical-align: sub; bottom: -0.1em; }
+.m-supsub {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  vertical-align: middle;
+  font-size: 0.7em;
+  line-height: 1.05;
+  margin-left: 0.05em;
+}
+.m-op-block {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  vertical-align: middle;
+  margin: 0 0.18em;
+  line-height: 1.05;
+}
+.m-op-core {
+  font-size: 1.35em;
+  line-height: 1;
+}
+.m-op-sup, .m-op-sub {
+  font-size: 0.68em;
+  line-height: 1.1;
+}
+.m-bigop {
+  font-size: 1.25em;
+  vertical-align: middle;
+  padding: 0 0.06em;
+}
+.m-overline {
+  display: inline-block;
+  border-top: 1.1px solid currentColor;
+  padding-top: 0.05em;
+  line-height: 1.1;
+}
+.m-underline {
+  display: inline-block;
+  border-bottom: 1.1px solid currentColor;
+  padding-bottom: 0.05em;
+}
+.m-accent {
+  position: relative;
+  display: inline-block;
+  padding-top: 0.3em;
+}
+.m-accent::before {
+  content: attr(data-acc);
+  position: absolute;
+  top: -0.22em;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 0.68em;
+  line-height: 1;
+  font-style: normal;
+}
+.m-delim-wrap {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+}
+.m-delim-l, .m-delim-r {
+  font-size: 1.65em;
+  font-weight: 300;
+  line-height: 1;
+  padding: 0 0.06em;
+  transform: scaleY(1.15);
+}
+.m-matrix {
+  display: inline-table;
+  border-collapse: separate;
+  border-spacing: 0.55em 0.18em;
+  vertical-align: middle;
+}
+.m-mrow { display: table-row; }
+.m-mcell { display: table-cell; text-align: center; vertical-align: middle; }

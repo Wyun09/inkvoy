@@ -167,3 +167,25 @@ test('parseGitStatusPorcelain accurately parses branch, ahead/behind, staged/uns
   assert.equal(parsed.files[2].untracked, true);
   assert.equal(parsed.files[3].code, 'D');
 });
+
+test('renderMarkdown renders inline/block LaTeX math structurally and tables without preceding blank line', () => {
+  const md = [
+    '例 1：满足 \\(\\sqrt{x^2+y^2}=3\\)，化简得 \\(x^2+y^2=9\\)。',
+    '因为 \\(2a=4>2c=\\lvert AB\\rvert=2\\)，可得',
+    '\\[',
+    '\\frac{x^2}{4}+\\frac{y^2}{3}=1.',
+    '\\]',
+    '常用求法及对应情况：',
+    '| 方法 | 适用场景 |',
+    '|---|---|',
+    '| 直接法 | 距离与斜率 |',
+  ].join('\n');
+  const html = renderMarkdown(md);
+  assert.ok(html.includes('class="math-inline"'), 'inline math should render');
+  assert.ok(html.includes('class="m-sqrt"'), 'sqrt should render structurally');
+  assert.ok(html.includes('class="math-block"'), 'display math should render');
+  assert.ok(html.includes('class="m-frac"'), 'frac should render structurally');
+  assert.ok(!html.includes('\\sqrt'), 'raw \\sqrt should not leak');
+  assert.ok(!html.includes('\\frac'), 'raw \\frac should not leak');
+  assert.ok(html.includes('<table>') && html.includes('>方法</th>'), 'table immediately after text should render as <table>');
+});

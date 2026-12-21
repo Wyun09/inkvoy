@@ -4,6 +4,7 @@
 import { svgIcon } from './icons.js';
 import { highlightCode } from './syntax.js';
 import { escapeHtml, safeUrl, sanitizeHtml } from './sanitize.js';
+import { renderLatex } from './chat-math.js';
 
 export { escapeHtml };
 
@@ -137,9 +138,40 @@ export function renderMarkdown(markdown, streaming = false) {
     );
   });
 
+  // Display math blocks: \[ ... \] and $$ ... $$
+  work = work.replace(/\\\[([\s\S]*?)\\\]/g, (_, expr) => stash(renderLatex(expr, true)));
+  work = work.replace(/\$\$([\s\S]*?)\$\$/g, (_, expr) => stash(renderLatex(expr, true)));
+
+  const isLikelyInlineMath = (expr) => {
+    const trimmed = String(expr || '').trim();
+    if (!trimmed) return false;
+    // Avoid mistaking plain currency prose like "$10 to $20" for math
+    if (/^\d+(?:[.,]\d+)?\s+[a-zA-Z\u4e00-\u9fff]/.test(trimmed) && !/[\\^_=+\-*/<>()\[\]{}]/.test(trimmed)) {
+      return false;
+    }
+    return true;
+  };
+
   const inlineFormat = (line) => {
-    let s = escapeHtml(line);
-    s = s.replace(/`([^`\n]+)`/g, '<code class="inline-code">$1</code>');
+    const tokens = [];
+    const put = (html) => {
+      const id = tokens.length;
+      tokens.push(html);
+      return `\u0002INL_${id}\u0002`;
+    };
+
+    let raw = String(line || '');
+    // 1. Protect inline code first so LaTeX inside backticks stays literal
+    raw = raw.replace(/`([^`\n]+)`/g, (_, code) => put(`<code class="inline-code">${escapeHtml(code)}</code>`));
+    // 2. Inline LaTeX: \( ... \)
+    raw = raw.replace(/\\\(([^\n]+?)\\\)/g, (_, expr) => put(renderLatex(expr, false)));
+    // 3. Inline LaTeX: $ ... $
+    raw = raw.replace(/(?<!\\|\$)\$(?!\s|\$)([^$\n]+?)(?<!\s)\$(?!\d)/g, (full, expr) => {
+      if (!isLikelyInlineMath(expr)) return full;
+      return put(renderLatex(expr, false));
+    });
+
+    let s = escapeHtml(raw);
     s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
     s = s.replace(/~~([^~]+)~~/g, '<del>$1</del>');
     s = s.replace(/(?<!\*)\*([^*\n]+)\*(?!\*)/g, '<em>$1</em>');
@@ -148,8 +180,13 @@ export function renderMarkdown(markdown, streaming = false) {
       if (!checked) return label;
       return `<a href="${escapeHtml(checked)}" rel="noopener noreferrer" data-open-link="${encodeURIComponent(checked)}">${label}</a>`;
     });
-    return s;
+    return s.replace(/\u0002INL_(\d+)\u0002/g, (_, idx) => tokens[Number(idx)] || '');
   };
+
+  const isTableStart = (arr, idx) =>
+    idx + 1 < arr.length &&
+    arr[idx].includes('|') &&
+    /^\|?[\s:-]+\|[\s|:-]+$/.test(arr[idx + 1].trim());
 
   const lines = work.split('\n');
   const out = [];
@@ -205,7 +242,7 @@ export function renderMarkdown(markdown, streaming = false) {
       out.push(`<ol${startNum !== 1 ? ` start="${startNum}"` : ''}>${items.join('')}</ol>`);
       continue;
     }
-    if (line.includes('|') && i + 1 < lines.length && /^\|?[\s:-]+\|[\s|:-]+$/.test(lines[i + 1].trim())) {
+    if (isTableStart(lines, i)) {
       const parseRow = (r) => r.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
       const headers = parseRow(line);
       const aligns = parseRow(lines[i + 1]).map((c) => {
@@ -226,6 +263,7 @@ export function renderMarkdown(markdown, streaming = false) {
     while (
       i < lines.length &&
       lines[i].trim() &&
+      !isTableStart(lines, i) &&
       !/^(#{1,4}\s+\S|>|[-*+]\s+|\d+\.\s+|\u0001BLOCK_\d+\u0001$|([-*_]){3,}$)/.test(lines[i].trim())
     ) {
       para.push(inlineFormat(lines[i]));
@@ -248,7 +286,7 @@ export function applyTrailingGradient(container, tailLen = 72) {
   const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, {
     acceptNode(node) {
       if (!node.nodeValue || !node.nodeValue.length) return NodeFilter.FILTER_REJECT;
-      if (node.parentElement?.closest('.code-card')) return NodeFilter.FILTER_REJECT;
+      if (node.parentElement?.closest('.code-card, .math-block, .math-inline')) return NodeFilter.FILTER_REJECT;
       return NodeFilter.FILTER_ACCEPT;
     },
   });
