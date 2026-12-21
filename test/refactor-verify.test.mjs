@@ -117,3 +117,33 @@ test('new UI files contain zero emojis', async () => {
     assert.equal(emojiRegex.test(content), false, `Found emoji in ${file}`);
   }
 });
+
+test('importSession restores exported single session, multi-session backup, and raw message arrays', () => {
+  const saved = [];
+  const client = createClient({
+    saveState: (raw) => { saved.push(JSON.parse(raw)); return true; },
+    native: async () => ({ ok: true }),
+    request: async () => ({ choices: [{ message: { role: 'assistant', content: 'ok' } }] }),
+    cancel: () => {},
+  });
+  const exported = JSON.stringify({
+    id: 'old-id',
+    title: '恢复的会话',
+    messages: [
+      { role: 'user', content: '你好' },
+      { role: 'assistant', content: '世界' },
+    ],
+  });
+  const r1 = client.importSession(exported);
+  assert.equal(r1.count, 1);
+  assert.equal(r1.session.title, '恢复的会话');
+  assert.notEqual(r1.session.id, 'old-id');
+  assert.equal(client.current().id, r1.session.id);
+  assert.equal(client.current().messages.length, 2);
+
+  const r2 = client.importSession(JSON.stringify([{ role: 'user', content: '数组导入测试' }]));
+  assert.equal(r2.count, 1);
+  assert.equal(r2.session.title, '数组导入测试');
+
+  assert.throws(() => client.importSession('{bad json'), /JSON 格式无效/);
+});

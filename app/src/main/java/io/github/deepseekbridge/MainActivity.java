@@ -314,6 +314,10 @@ public final class MainActivity extends Activity {
             Intent picker=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"deepseek-session.json");
             try{startActivityForResult(picker,22);}catch(ActivityNotFoundException e){service.runtime.toast("系统文件导出不可用");}return;
         }
+        if(action.equals("import-chat")){
+            Intent picker=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);
+            try{startActivityForResult(picker,45);}catch(ActivityNotFoundException e){service.runtime.toast("系统文件选择器不可用");}return;
+        }
         if (action.equals("open-link")) {
             String value=argument.optString("url");android.net.Uri url=android.net.Uri.parse(value);
             if(value.length()>4096||!("https".equalsIgnoreCase(url.getScheme())||"http".equalsIgnoreCase(url.getScheme()))||url.getHost()==null){service.runtime.toast("此链接无法打开");return;}
@@ -412,6 +416,24 @@ public final class MainActivity extends Activity {
         if(data.getData()==null)return;
         if(request==43){service.runtime.studio.importPlugin(data.getData());return;}
         if(request==44){try{service.runtime.studio.request("runtime.import",new JSONObject().put("uri",data.getData().toString()),(ok,value)->runOnUiThread(()->{if(available())service.runtime.toast(ok?"工具包已校验，可在工具页初始化环境":"导入未完成："+(value instanceof JSONObject?((JSONObject)value).optString("message"):String.valueOf(value)));}));}catch(JSONException e){service.runtime.toast("无法读取工具包地址");}return;}
+        if(request==45){
+            final Uri picked=data.getData();
+            new Thread(()->{
+                try(InputStream in=getContentResolver().openInputStream(picked);ByteArrayOutputStream buf=new ByteArrayOutputStream()){
+                    if(in==null)throw new IOException("无法打开所选文件");
+                    byte[] chunk=new byte[8192];int n;int total=0;
+                    while((n=in.read(chunk))>0){
+                        total+=n;if(total>16*1024*1024)throw new IOException("会话文件超过 16 MB 限制");
+                        buf.write(chunk,0,n);
+                    }
+                    final String jsonText=new String(buf.toByteArray(),StandardCharsets.UTF_8);
+                    runOnUiThread(()->{if(available())service.runtime.engine.evaluateJavascript("window.AndroidEngine&&AndroidEngine.importChatSession("+JSONObject.quote(jsonText)+")",null);});
+                }catch(Exception e){
+                    runOnUiThread(()->{if(available())service.runtime.toast("导入会话失败："+(e.getMessage()!=null?e.getMessage():"读取错误"));});
+                }
+            },"inkvoy-import-chat").start();
+            return;
+        }
         if(request==22&&exportSessionId!=null)service.runtime.exportClientSession(data.getData(),exportSessionId);
         else if(request==22&&exportProject!=null&&exportPath!=null)service.runtime.studio.exportFile(data.getData(),exportProject,exportPath);
     }

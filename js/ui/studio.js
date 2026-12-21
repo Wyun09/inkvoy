@@ -298,16 +298,6 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
     const isActive = Boolean(state.active && state.active === s?.id);
 
     $('top-title').textContent = (s?.messages?.length && s?.title) ? s.title : 'Inkvoy';
-    const tokPill = $('top-token-pill');
-    if (tokPill) {
-      const totalTok = Number(s?.tokenStats?.total || 0);
-      const estTok = Number(client.contextUsage?.()?.used || 0);
-      const displayTok = totalTok > 0 ? totalTok : estTok;
-      tokPill.hidden = !s?.messages?.length || displayTok <= 0;
-      if (!tokPill.hidden) {
-        tokPill.textContent = displayTok >= 1000 ? `${(displayTok / 1000).toFixed(1)}k tok` : `${displayTok} tok`;
-      }
-    }
     const isConfirm = loadPrefs().commandApprovalMode === 'confirm';
     if ($('pop-approval-tag')) $('pop-approval-tag').textContent = isConfirm ? '审核' : '免审';
     root.querySelectorAll('.approval-opt[data-approval]').forEach((b) => {
@@ -589,6 +579,29 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
   if (cachedHub) renderHubBanner(cachedHub);
   setTimeout(() => { void window.inkvoyHubSync({ autoPopup: true }); }, 900);
   $('shell-dismiss').addEventListener('click', () => { document.body.classList.remove('sidebar-open'); syncNativeSurface(); });
+    $('btn-drawer-import')?.addEventListener('click', () => {
+    if (window.NativeBridge) {
+      uiAction('import-chat');
+      return;
+    }
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = '.json,application/json';
+    inp.onchange = async () => {
+      const file = inp.files?.[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const res = client.importSession(text);
+        document.body.classList.remove('sidebar-open');
+        navigate('chat');
+        toast(res.count > 1 ? `已恢复 ${res.count} 个会话` : `已恢复会话「${res.session.title}」`);
+      } catch (e) {
+        toast(e?.message || '导入失败：无效的会话 JSON');
+      }
+    };
+    inp.click();
+  });
   $('btn-drawer-new').addEventListener('click', () => { client.create(); document.body.classList.remove('sidebar-open'); navigate('chat'); });
   $('btn-new-chat').addEventListener('click', () => { client.create(); navigate('chat'); });
   $('btn-browser-quick').addEventListener('click', () => navigate('browser'));

@@ -98,6 +98,18 @@ const client = createClient({
 let inspecting = false;
 globalThis.AndroidEngine = {
   computerOpen:()=>window.BridgeDashboard?.navigate('computer'),
+  importChatSession(rawJson){
+    try{
+      const res=client.importSession(rawJson);
+      if(document.body)document.body.classList.remove('sidebar-open');
+      window.BridgeDashboard?.navigate('chat');
+      const msg=res.count>1?`已恢复 ${res.count} 个会话`:`已恢复会话「${res.session.title}」`;
+      window.StudioUI?.toast?.(msg)||NativeBridge.toast?.(msg);
+    }catch(e){
+      const err='恢复会话失败：'+(e?.message||'无效的 JSON 文件');
+      window.StudioUI?.toast?.(err)||NativeBridge.toast?.(err);
+    }
+  },
   receive: request => engine.receive(request), cancel: id => engine.cancel(id), cancelAll: () => { void client.stop(); engine.cancelAll(); },
   resetConversations() { NativeBridge.reportUi?.('conversationReset', JSON.stringify({ ok: engine.resetConversations() })); },
   async taskAction(action, id) {

@@ -1078,6 +1078,9 @@ export function createSettingsView(container, {
     if (id) uiAction('export-chat', { id });
     else showToast('当前没有可导出的会话');
   });
+  q('#s-import-chat')?.addEventListener('click', () => {
+    uiAction('import-chat');
+  });
   q('#s-reset-conv').addEventListener('click', () => { uiAction('reset-conversations'); showToast('已重置网页会话关联'); });
 
   renderProviders();

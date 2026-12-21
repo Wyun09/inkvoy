@@ -7,6 +7,7 @@ export function buildSideRailHtml() {
   return `
       <div class="side-top-action">
         <button type="button" class="side-new-pill" id="btn-drawer-new">${svgIcon('plus', 'ic sm')}<span>新对话</span></button>
+        <button type="button" class="side-import-pill" id="btn-drawer-import" title="从 JSON 文件恢复会话">${svgIcon('folder', 'ic sm')}<span>导入</span></button>
       </div>
       <div class="side-search-wrap">
         <input id="session-search" class="side-search" type="search" placeholder="搜索历史对话…">
@@ -23,7 +24,6 @@ export function buildStudioShellHtml(dark = false) {
       </div>
       <div class="topbar-title">
         <strong id="top-title">Inkvoy</strong>
-        <button type="button" class="top-token-pill" id="top-token-pill" hidden title="查看上下文与 Token 统计">0 tok</button>
         <button type="button" class="top-phase-pill" id="top-phase-pill" title="点击切换 Plan 只读规划 / Act 执行模式">Act</button>
       </div>
       <div class="top-right">

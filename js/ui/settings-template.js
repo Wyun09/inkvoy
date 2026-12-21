@@ -600,6 +600,11 @@ export function buildSettingsShellHtml({ presets, builtinSkills, toastStyles, pr
               <div class="s-row-info"><div class="s-row-title">导出当前会话</div></div>
               <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
             </button>
+            <button type="button" class="s-row s-row-tap" id="s-import-chat">
+              <span class="s-row-ic">${svgIcon('folder', 'ic sm')}</span>
+              <div class="s-row-info"><div class="s-row-title">导入 / 恢复会话 (JSON)</div><div class="s-row-sub">从导出的 JSON 文件一键恢复到侧边栏</div></div>
+              <span class="s-row-chev">${svgIcon('chevronRight', 'ic sm')}</span>
+            </button>
             <button type="button" class="s-row s-row-tap danger" id="s-reset-conv">
               <span class="s-row-ic">${svgIcon('trash', 'ic sm')}</span>
               <div class="s-row-info"><div class="s-row-title">重置网页会话关联</div></div>

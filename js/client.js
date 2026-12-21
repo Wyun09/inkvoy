@@ -469,5 +469,66 @@ export function createClient({ request, cancel, native, agentTools,initialState=
     onChange(snapshot());return true;
   }
   function exportSession(){return JSON.stringify(current()||{},null,2);}
-  return {snapshot,current,create,select,update,remove,settings,contextSettings,contextUsage:usage,compact,restoreContext,fork,send,resume,stop,workSettings,approvePlan,acceptGoal,setPlanMode,revertFile,revertCheckpoint,undoLastTurn,coordinationState,output,exportSession,publish:()=>publish(false)};
+  function importSession(rawInput){
+    let data=rawInput;
+    if(typeof data==='string'){
+      const trimmed=data.replace(/^\uFEFF/,'').trim();
+      if(!trimmed)throw new Error('JSON 内容为空');
+      try{data=JSON.parse(trimmed);}catch{throw new Error('JSON 格式无效，无法解析');}
+    }
+    if(!data||typeof data!=='object')throw new Error('不支持的会话文件格式');
+    let list=[];
+    if(Array.isArray(data)){
+      list=[{title:'',messages:data}];
+    }else if(Array.isArray(data.sessions)){
+      list=data.sessions;
+    }else if(data.session&&typeof data.session==='object'){
+      list=[data.session];
+    }else if(Array.isArray(data.messages)){
+      list=[data];
+    }else{
+      throw new Error('未找到可恢复的会话消息列表（缺少 messages 字段）');
+    }
+    const validRoles=new Set(['user','assistant','tool','system']);
+    const imported=[];
+    for(const item of list){
+      if(!item||typeof item!=='object'||!Array.isArray(item.messages))continue;
+      const msgs=item.messages.filter(m=>m&&typeof m==='object'&&validRoles.has(m.role));
+      if(!msgs.length)continue;
+      const id=randomUUID();
+      const firstUser=msgs.find(m=>m.role==='user'&&typeof m.content==='string'&&m.content.trim());
+      const fallbackTitle=firstUser?firstUser.content.trim().replace(/\s+/g,' ').slice(0,28):'导入的对话';
+      const title=String(item.title||'').trim().slice(0,80)||fallbackTitle;
+      const proj=(typeof item.project==='string'&&/^p-[a-zA-Z0-9_-]{1,80}$/.test(item.project))?item.project:'p-workspace';
+      const lastMsg=msgs[msgs.length-1];
+      const restored={
+        id,
+        project:proj,
+        sessionDir:sessionDirFor(id),
+        title,
+        titleGenerated:true,
+        messages:JSON.parse(JSON.stringify(msgs)),
+        checkpoints:Array.isArray(item.checkpoints)?JSON.parse(JSON.stringify(item.checkpoints)).slice(0,24):[],
+        status:lastMsg?.role==='assistant'?'completed':'idle',
+        createdAt:Number.isFinite(item.createdAt)?item.createdAt:Date.now(),
+        updatedAt:Date.now(),
+        settings:{agent:true,thinking:false,reasoningEffort:'auto',search:true,creator:false,...(item.settings&&typeof item.settings==='object'?item.settings:{})},
+        work:normalizeWork(item.work&&typeof item.work==='object'?JSON.parse(JSON.stringify(item.work)):{}),
+        pinned:Boolean(item.pinned),
+        archived:false,
+        ...(item.context&&typeof item.context==='object'?{context:JSON.parse(JSON.stringify(item.context))}:{}),
+        ...(item.tokenStats&&typeof item.tokenStats==='object'?{tokenStats:JSON.parse(JSON.stringify(item.tokenStats))}:{}),
+      };
+      imported.push(restored);
+    }
+    if(!imported.length)throw new Error('文件中没有有效的对话消息');
+    for(let i=imported.length-1;i>=0;i--){
+      sessions.unshift(imported[i]);
+    }
+    if(sessions.length>48)sessions.length=48;
+    selected=imported[0].id;
+    publish(false);
+    return {count:imported.length,session:imported[0]};
+  }
+  return {snapshot,current,create,select,update,remove,settings,contextSettings,contextUsage:usage,compact,restoreContext,fork,send,resume,stop,workSettings,approvePlan,acceptGoal,setPlanMode,revertFile,revertCheckpoint,undoLastTurn,coordinationState,output,exportSession,importSession,publish:()=>publish(false)};
 }

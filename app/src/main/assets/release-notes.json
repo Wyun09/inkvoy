@@ -1,15 +1,14 @@
 {
   "appId": "inkvoy",
   "name": "Inkvoy",
-  "version": "1.2.8",
-  "versionCode": 58,
-  "releasedAt": "2026-12-20",
-  "title": "工程质量全面加固：CI 全绿、XSS 防护、大模块拆分与自动化发版",
-  "notes": "面向工程稳定性与安全性的全面治理版本：修复全部 CI/单元测试与会话前缀复用问题；新增统一 XSS 净化层与安全回归测试；拆分前后端大单体文件；加固 APK 构建签名脚本并上线 Tag 自动发版与版本一致性校验。",
+  "version": "1.2.9",
+  "versionCode": 59,
+  "releasedAt": "2026-12-21",
+  "title": "一键导入 / 恢复 JSON 会话与顶栏清爽排版",
+  "notes": "新增侧边栏与设置页原生 JSON 会话一键恢复能力，支持单会话导出、多会话备份及纯消息数组，自动创建到侧边栏并切换进入；同时移除顶栏遮挡标题的 Token 徽章，让会话标题完整展示。",
   "changelog": [
-    "修复 CI 与自动化测试：适配 v1.2.7 会话隔离路径与断言、优雅跳过无 Playwright 环境下的 DOM 夹具测试，并锚定会话级时间前缀以稳定对话复用与 30 轮工具调用",
-    "安全加固：新增集中式 XSS 过滤与 URL 协议白名单模块（js/ui/sanitize.js），加固 Markdown 渲染与内联链接，并新增 xss-security 自动化回归测试",
-    "大单体文件模块化拆分：拆分 settings-template.js、studio-template.js、chat-markdown.js、client-tools.js、client-session-paths.js 及 ComputerBrowserHelpers.java，降低模块耦合",
-    "构建与发布治理：build-apk.sh 改为 POSIX 兼容循环、支持严格签名校验与可选 Download 拷贝；新增版本一致性校验脚本、规范化无冗余层级 zip 打包脚本、jniLibs SHA-256 来源清单，以及 GitHub Actions Tag 自动发版"
+    "侧边栏顶部与「设置 → 会话与数据」新增一键「导入 / 恢复会话 (JSON)」，调用系统文件选择器读取导出文件并自动恢复到侧边栏",
+    "兼容单会话导出对象、多会话备份数组及纯 messages 数组格式，自动分配独立会话 ID 与隔离目录，避免覆盖现有会话",
+    "移除顶栏挤压标题的 Token 徽章并放宽标题显示宽度（Token 与上下文统计保留在 + 菜单上下文面板中查看）"
   ]
 }

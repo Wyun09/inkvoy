@@ -1,7 +1,7 @@
 // Inkvoy Official Website Hub — Live Announcements & Direct APK Update Sync
 
-export const CURRENT_APP_VERSION = '1.2.8';
-export const CURRENT_VERSION_CODE = 58;
+export const CURRENT_APP_VERSION = '1.2.9';
+export const CURRENT_VERSION_CODE = 59;
 export const DEFAULT_HUB_URL = 'http://59.110.5.166';
 
 const KEY_URL = 'inkvoy.hub.url';
