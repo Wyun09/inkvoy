@@ -1,8 +1,8 @@
-# Inkvoy 6.0 (Refactored)
+# Inkvoy 1.2.6 (Refactored)
 
 Android 手机上的本机直连 AI 工作台：极简海洋动效 UI、本机直接运行（无需 586 MB 隔离镜像）、随时暂停即刻继续对话。
 
-## 6.0.0 核心重构项
+## v1.2.6 核心重构项
 
 1. **本机直连运行环境（告别强制 586 MB 隔离镜像）**
    - `StudioRuntime.java` 默认采用本机直连模式（优先自动发现 Termux / 本机 Debian shell，回退至 Android 原生 `/system/bin/sh`），直接在工作区执行命令与读写文件，不再强制下载 586 MB 离线 PRoot 镜像。
