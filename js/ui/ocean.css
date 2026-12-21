@@ -7378,20 +7378,47 @@ body[data-theme="dark"] .comp-ask-btn {
   color: var(--ink);
 }
 .math-block {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: nowrap;
+  display: block;
+  text-align: center;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
   font-family: "Times New Roman", "STIX Two Math", "Cambria Math", Georgia, serif;
-  font-size: 1.14em;
-  line-height: 1.4;
+  font-size: 1.12em;
+  line-height: 1.5;
   margin: 10px 0;
   padding: 12px 14px;
   border-radius: 14px;
   background: #f6f8fb;
   color: var(--ink);
+}
+.m-block-inner {
+  display: inline-block;
+  text-align: center;
+  white-space: nowrap;
+  min-width: min-content;
+}
+.m-boxed {
+  display: inline-block;
+  padding: 6px 12px;
+  border: 1.2px solid rgba(17, 24, 39, 0.28);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.72);
+  text-align: center;
+}
+body[data-theme="dark"] .m-boxed {
+  border-color: rgba(229, 231, 235, 0.28);
+  background: rgba(255, 255, 255, 0.04);
+}
+.m-delim.is-big {
+  font-size: 1.18em;
+  vertical-align: middle;
+}
+.m-it { font-style: italic; }
+.m-cancel { text-decoration: line-through; }
+.m-substack {
+  display: inline-block;
+  line-height: 1.15;
+  text-align: center;
 }
 body[data-theme="dark"] .math-block {
   background: #1b202b;

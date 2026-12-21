@@ -386,12 +386,78 @@ class MathParser {
         return `<span class="m-accent" data-acc="··">${this.readArg(false)}</span>`;
       }
 
-      if (cmd === 'left' || cmd === 'right' || cmd === 'big' || cmd === 'Big' || cmd === 'bigg' || cmd === 'Bigg') {
+      if (cmd === 'boxed' || cmd === 'fbox') {
+        return `<span class="m-boxed">${this.readArg(this.display)}</span>`;
+      }
+
+      if (cmd === 'textbf' || cmd === 'pmb') {
+        return `<span class="m-bf">${this.readArg(false)}</span>`;
+      }
+      if (cmd === 'textit' || cmd === 'mathit') {
+        return `<span class="m-it">${this.readArg(false)}</span>`;
+      }
+      if (cmd === 'texttt' || cmd === 'mathsf' || cmd === 'mathfrak') {
+        return `<span class="m-rm">${this.readArg(false)}</span>`;
+      }
+
+      if (cmd === 'overset' || cmd === 'stackrel') {
+        const top = this.readArg(false);
+        const base = this.readArg(false);
+        return `<span class="m-op-block"><span class="m-op-sup">${top}</span><span class="m-op-core">${base}</span></span>`;
+      }
+      if (cmd === 'underset') {
+        const bot = this.readArg(false);
+        const base = this.readArg(false);
+        return `<span class="m-op-block"><span class="m-op-core">${base}</span><span class="m-op-sub">${bot}</span></span>`;
+      }
+      if (cmd === 'xrightarrow' || cmd === 'xleftarrow') {
+        this.readOptionalBracket();
+        const top = this.readArg(false);
+        const arrow = cmd === 'xrightarrow' ? '⟶' : '⟵';
+        return `<span class="m-op-block"><span class="m-op-sup">${top}</span><span class="m-op-core">${arrow}</span></span>`;
+      }
+      if (cmd === 'underbrace' || cmd === 'overbrace') {
+        return `<span class="m-group">${this.readArg(false)}</span>`;
+      }
+      if (cmd === 'cancel') {
+        return `<span class="m-cancel">${this.readArg(false)}</span>`;
+      }
+      if (cmd === 'substack') {
+        const inner = this.readArg(false);
+        return `<span class="m-substack">${inner}</span>`;
+      }
+      if (cmd === 'textcolor') {
+        this.readTextGroup(); // consume color name safely
+        return this.readArg(false);
+      }
+      if (cmd === 'color') {
+        this.readTextGroup(); // consume color name safely
+        return '';
+      }
+      if (cmd === 'hspace' || cmd === 'vspace' || cmd === 'phantom' || cmd === 'hphantom' || cmd === 'vphantom') {
+        this.readTextGroup();
+        return '<span class="m-sp-med"></span>';
+      }
+      if (cmd === 'enspace' || cmd === 'thinspace') {
+        return '<span class="m-sp-thin"></span>';
+      }
+      if (cmd === 'medspace' || cmd === 'thickspace') {
+        return '<span class="m-sp-med"></span>';
+      }
+
+      if (
+        cmd === 'left' || cmd === 'right' || cmd === 'middle' ||
+        cmd === 'big' || cmd === 'bigl' || cmd === 'bigr' || cmd === 'bigm' ||
+        cmd === 'Big' || cmd === 'Bigl' || cmd === 'Bigr' || cmd === 'Bigm' ||
+        cmd === 'bigg' || cmd === 'biggl' || cmd === 'biggr' || cmd === 'biggm' ||
+        cmd === 'Bigg' || cmd === 'Biggl' || cmd === 'Biggr' || cmd === 'Biggm'
+      ) {
         const delim = this.next();
         if (!delim) return '';
         const val = delim.type === 'cmd' ? (SYMBOLS[delim.value] ?? delim.value) : delim.value;
         if (val === '.') return '';
-        return `<span class="m-delim">${escapeHtml(val)}</span>`;
+        const bigCls = /^(Big|bigg|Bigg)/.test(cmd) ? 'm-delim is-big' : 'm-delim';
+        return `<span class="${bigCls}">${escapeHtml(val)}</span>`;
       }
 
       if (cmd === 'begin') {
@@ -441,7 +507,7 @@ export function renderLatex(expr, display = false) {
     const parser = new MathParser(tokens, display);
     const html = parser.parseSequence();
     return display
-      ? `<div class="math-block" role="math">${html}</div>`
+      ? `<div class="math-block" role="math"><span class="m-block-inner">${html}</span></div>`
       : `<span class="math-inline" role="math">${html}</span>`;
   } catch {
     return display

@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.3.5 (2026-12-21 · versionCode 65)
+
+- **LaTeX 漏网命令补全**：新增 `\boxed` / `\fbox`、全套 `\bigl`/`\bigr`/`\Bigl`/`\Bigr`/`\biggl`/`\biggr`/`\middle` 括号修饰符，以及 `\overset`、`\underset`、`\xrightarrow`、`\substack`、`\textcolor`、`\cancel`、`\phantom` 等高频命令支持。
+- **修复长公式左端裁切**：将 `.math-block` 从 flex 居中改为安全内联居中（`.m-block-inner`），超宽公式可完整横向滑动查看。
+
 ## v1.3.4 (2026-12-21 · versionCode 64)
 
 - **离线结构化 LaTeX 公式渲染**：新增 `js/ui/chat-math.js`，零外部依赖实现行内 `\(...\)` / `$...$` 与块级 `\[...\]` / `$$...$$` 数学公式结构化渲染，支持分式、根号、上下标、求和/积分上下限、矩阵/分段函数、希腊字母与向量修饰。

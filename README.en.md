@@ -4,22 +4,22 @@
 
 Coding, security research and reverse engineering — a terminal, project files, a controllable browser and App control, all on the phone in your hand.
 
-![version](https://img.shields.io/badge/version-1.3.4-blue) ![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-3DDC84?logo=android&logoColor=white) ![ABI](https://img.shields.io/badge/ABI-arm64--v8a-lightgrey) ![license](https://img.shields.io/badge/license-GPL--3.0--only-blue)
+![version](https://img.shields.io/badge/version-1.3.5-blue) ![Android](https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-3DDC84?logo=android&logoColor=white) ![ABI](https://img.shields.io/badge/ABI-arm64--v8a-lightgrey) ![license](https://img.shields.io/badge/license-GPL--3.0--only-blue)
 
 ![Inkvoy workspace](docs/assets/inkvoy-cover.jpg)
 
-The screenshot uses demonstration task data. Current release: **v1.3.4** (versionCode 64).
+The screenshot uses demonstration task data. Current release: **v1.3.5** (versionCode 65).
 
 ## Status
 
 | Item | State |
 | --- | --- |
-| Source | Complete and buildable (GPL-3.0-only). v1.3.4 lives on `main` |
+| Source | Complete and buildable (GPL-3.0-only). v1.3.5 lives on `main` |
 | Installable APK | **Published as [v5.4.0](https://github.com/Wyun09/inkvoy/releases/tag/v5.4.0)**: ≈2.1 MiB lite build; ≈588 MiB offline build that bundles the offline Debian runtime |
 | Physical-device acceptance | **Not done.** 244 passing framework checks are not device acceptance — see [VERIFICATION.md](VERIFICATION.md) |
 | Build cost | Three commands for the JS layer; the APK additionally needs the Android SDK, JDK 17, Maven 3.9, the runtime image and your own signing key |
 
-## Latest release: v1.3.4 (versionCode 64)
+## Latest release: v1.3.5 (versionCode 65)
 
 Rebuilds the conversation, composer, navigation and settings visuals after the ChatGPT mobile screenshots: neutral light surfaces and charcoal dark surfaces, a circular top action row, a white rounded composer, a glass material layer for the bottom composer and a clearer reply hierarchy. Secondary composer controls now live in the "tools and modes" popover so they cannot collide with the input or the send action at narrow widths. The existing models, tools and workflows are kept, including the 5.3.1 OpenAI Responses fix. Lite and offline builds are provided; see [docs/RELEASE-5.4.0.md](docs/RELEASE-5.4.0.md).
 

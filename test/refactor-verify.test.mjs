@@ -189,3 +189,12 @@ test('renderMarkdown renders inline/block LaTeX math structurally and tables wit
   assert.ok(!html.includes('\\frac'), 'raw \\frac should not leak');
   assert.ok(html.includes('<table>') && html.includes('>方法</th>'), 'table immediately after text should render as <table>');
 });
+
+test('renderMarkdown renders boxed and bigl/bigr delimiters without leaking raw command names', () => {
+  const md = '\\[\\boxed{(x-4)^2+(y-2)^2=10 \\\\ \\bigl((x,y)\\neq(3,5),\\ (x,y)\\neq(5,-1)\\bigr)}\\]';
+  const html = renderMarkdown(md);
+  assert.ok(html.includes('class="m-boxed"'), 'boxed should render as .m-boxed');
+  assert.ok(html.includes('class="m-block-inner"'), 'display math should wrap in .m-block-inner');
+  assert.ok(!html.includes('\\boxed'), 'raw \\boxed command should not leak');
+  assert.ok(!html.includes('\\bigl') && !html.includes('\\bigr'), 'raw \\bigl/\\bigr commands should not leak');
+});
