@@ -199,44 +199,41 @@ export function buildStudioShellHtml(dark = false) {
       </section>
 
       <section class="page" id="page-browser">
-        <div class="fm-toolbar">
-          <button type="button" class="btn" id="btn-browser-back">${svgIcon('arrowLeft', 'ic sm')}<span>返回对话</span></button>
-          <strong style="font-size:13.5px" id="browser-page-title">DeepSeek 专用浏览器</strong>
-          <span class="grow"></span>
-          <button type="button" class="btn primary" id="btn-browser-inspect">${svgIcon('check', 'ic sm')}<span>检测登录</span></button>
+        <div class="comp-topbar">
+          <button type="button" class="comp-ic-btn" id="btn-browser-back" aria-label="返回对话">${svgIcon('arrowLeft', 'ic sm')}</button>
+          <div class="comp-title-wrap">
+            <span class="comp-title-main" id="browser-page-title">DeepSeek 专用浏览器</span>
+            <span class="comp-title-sub">登录态仅保存在本机 WebView</span>
+          </div>
+          <button type="button" class="comp-chip-btn primary" id="btn-browser-inspect">${svgIcon('check', 'ic xs')}<span>检测登录</span></button>
         </div>
         <div id="browser-slot" style="flex:1;min-height:0;position:relative;background:transparent"></div>
       </section>
 
       <section class="page" id="page-computer">
-        <div class="comp-bar">
-          <div class="comp-bar-row">
-            <button type="button" class="comp-nav-btn" id="btn-computer-back" aria-label="返回对话">${svgIcon('arrowLeft', 'ic sm')}</button>
-            <input id="comp-url-input" class="comp-url" type="url" inputmode="url" placeholder="输入网址、:5173 或搜索关键词">
-            <button type="button" class="s-pill primary" id="btn-comp-go">前往</button>
+        <div class="comp-topbar">
+          <button type="button" class="comp-ic-btn" id="btn-computer-back" aria-label="返回对话">${svgIcon('arrowLeft', 'ic sm')}</button>
+          <div class="comp-url-capsule">
+            <span class="comp-url-ic">${svgIcon('globe', 'ic xs')}</span>
+            <input id="comp-url-input" class="comp-url-input" type="url" inputmode="url" placeholder="输入网址、:5173 或搜索关键词" autocomplete="off" spellcheck="false">
+            <button type="button" class="comp-url-go" id="btn-comp-go" aria-label="前往">${svgIcon('arrowRight', 'ic xs')}</button>
           </div>
-          <div class="comp-bar-row">
-            <button type="button" class="s-pill" id="btn-comp-hist-back">后退</button>
-            <button type="button" class="s-pill" id="btn-comp-hist-fwd">前进</button>
-            <button type="button" class="s-pill" id="btn-comp-reload">刷新</button>
-            <button type="button" class="s-pill" id="btn-comp-5173">:5173</button>
-            <button type="button" class="s-pill" id="btn-comp-3000">:3000</button>
-            <button type="button" class="s-pill" id="btn-comp-desktop">桌面版</button>
-            <button type="button" class="s-pill" id="btn-comp-script">脚本</button>
-            <button type="button" class="s-pill" id="btn-comp-devtools">DevTools</button>
-            <button type="button" class="s-pill" id="btn-comp-pip">小窗</button>
-            <span class="grow"></span>
-            <button type="button" class="s-pill danger" id="btn-comp-takeover">接管</button>
-          </div>
+          <button type="button" class="comp-chip-btn danger" id="btn-comp-takeover">接管</button>
         </div>
-        <div class="comp-script-box" id="comp-script-box">
-          <textarea id="comp-script-input" class="s-textarea" rows="3" placeholder="输入要在当前网页执行的 JavaScript…"></textarea>
-          <div style="display:flex;justify-content:flex-end;gap:6px">
-            <button type="button" class="s-pill" id="btn-comp-script-close">关闭</button>
-            <button type="button" class="s-pill primary" id="btn-comp-script-run">运行脚本</button>
-          </div>
-        </div>
+
         <div id="computer-slot" style="flex:1;min-height:0;position:relative;background:transparent"></div>
+
+        <div class="comp-script-box" id="comp-script-box">
+          <div class="comp-panel-head">
+            <span class="comp-panel-title">注入并执行 JavaScript</span>
+            <button type="button" class="comp-chip-btn" id="btn-comp-script-close">收起</button>
+          </div>
+          <textarea id="comp-script-input" class="s-textarea" rows="3" placeholder="输入要在当前网页执行的 JavaScript…"></textarea>
+          <div class="comp-panel-foot">
+            <button type="button" class="comp-chip-btn primary" id="btn-comp-script-run">运行脚本</button>
+          </div>
+        </div>
+
         <div class="comp-devtools-drawer" id="comp-devtools-drawer" hidden>
           <div class="comp-dt-head">
             <div class="comp-dt-tabs" role="tablist">
@@ -246,11 +243,32 @@ export function buildStudioShellHtml(dark = false) {
             <div class="comp-dt-actions">
               <button type="button" class="s-pill" id="dt-refresh">刷新</button>
               <button type="button" class="s-pill" id="dt-clear">清空</button>
-              <button type="button" class="s-pill primary" id="dt-send-ai">一键发给 AI 排查</button>
+              <button type="button" class="s-pill primary" id="dt-send-ai">AI 排查</button>
               <button type="button" class="s-pill" id="dt-close">收起</button>
             </div>
           </div>
           <div class="comp-dt-body" id="comp-dt-body"></div>
+        </div>
+
+        <div class="comp-more-panel" id="comp-more-panel" hidden>
+          <div class="comp-more-row">
+            <span class="comp-more-lbl">本机端口</span>
+            <button type="button" class="comp-chip-btn" id="btn-comp-5173">:5173</button>
+            <button type="button" class="comp-chip-btn" id="btn-comp-3000">:3000</button>
+            <span class="grow"></span>
+            <button type="button" class="comp-chip-btn" id="btn-comp-desktop">桌面版</button>
+            <button type="button" class="comp-chip-btn" id="btn-comp-script">脚本</button>
+            <button type="button" class="comp-chip-btn" id="btn-comp-pip">小窗</button>
+          </div>
+        </div>
+
+        <div class="comp-dock" role="toolbar" aria-label="AI 浏览器导航">
+          <button type="button" class="comp-dock-btn" id="btn-comp-hist-back" aria-label="后退">${svgIcon('arrowLeft', 'ic sm')}</button>
+          <button type="button" class="comp-dock-btn" id="btn-comp-hist-fwd" aria-label="前进">${svgIcon('arrowRight', 'ic sm')}</button>
+          <button type="button" class="comp-dock-btn" id="btn-comp-reload" aria-label="刷新">${svgIcon('refresh', 'ic sm')}</button>
+          <button type="button" class="comp-ask-btn" id="btn-comp-ask-ai">${svgIcon('spark', 'ic xs')}<span>AI 分析此页</span></button>
+          <button type="button" class="comp-dock-btn" id="btn-comp-devtools" aria-label="DevTools">${svgIcon('terminal', 'ic sm')}</button>
+          <button type="button" class="comp-dock-btn" id="btn-comp-more" aria-label="更多工具">${svgIcon('more', 'ic sm')}</button>
         </div>
       </section>
 

@@ -395,6 +395,28 @@ export function createSettingsView(container, {
     } catch {}
   }
 
+  async function refreshNotificationBridge() {
+    const titleEl = q('#s-nl-conn-title');
+    const noticeEl = q('#s-nl-notice');
+    const pillEl = q('#s-nl-pill');
+    if (!titleEl && !pillEl) return;
+    try {
+      const st = await native('notification.status');
+      const connected = !!st?.connected;
+      const enabled = !!st?.enabled;
+      if (titleEl) titleEl.textContent = connected ? '通知流服务已连接' : (enabled ? '已授权（等待系统绑定）' : '通知使用权未开启');
+      if (noticeEl) {
+        const extra = st?.latestOtp ? ` · 最近验证码：${st.latestOtp}` : (st?.bufferedCount ? ` · 已缓冲 ${st.bufferedCount} 条通知` : '');
+        noticeEl.textContent = (st?.notice || '授权后可自动读取验证码与系统通知') + extra;
+      }
+      if (pillEl) {
+        pillEl.textContent = connected ? '已连接' : (enabled ? '待绑定' : '未开启');
+        pillEl.className = 's-ext-pill ' + (connected ? 'ok' : (enabled ? 'info' : 'muted'));
+      }
+    } catch {
+      if (titleEl) titleEl.textContent = '通知流状态不可用';
+    }
+  }
   async function refreshAppControl() {
     renderAppControl();
     try {
@@ -404,6 +426,7 @@ export function createSettingsView(container, {
       appControlApps = Array.isArray(res?.apps) ? res.apps : [];
       if (appControlStatus?.armed) appControlConsent = true;
       renderAppControl();
+      void refreshNotificationBridge();
     } catch (err) {
       appControlLoaded = true;
       appControlStatus = { ...appControlStatus, notice: err?.message || '仅在 Android 真机上可用' };
@@ -928,6 +951,8 @@ export function createSettingsView(container, {
 
   // App Control (Accessibility) bindings
   q('#s-ac-open-sys')?.addEventListener('click', () => uiAction('accessibility-settings'));
+  q('#s-nl-open-sys')?.addEventListener('click', () => uiAction('notification-listener-settings'));
+  q('#s-nl-refresh')?.addEventListener('click', () => { void refreshNotificationBridge(); showToast('已刷新通知流状态'); });
   q('#s-ac-refresh')?.addEventListener('click', () => { void refreshAppControl(); showToast('已刷新无障碍状态'); });
   q('#s-ac-consent')?.addEventListener('click', () => {
     appControlConsent = !appControlConsent;

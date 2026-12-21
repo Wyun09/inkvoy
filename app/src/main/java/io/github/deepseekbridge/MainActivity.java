@@ -263,6 +263,7 @@ public final class MainActivity extends Activity {
         if (!available()) return;
         if(action.equals("fullscreen")){DisplayMode.fullscreen(this,argument.optBoolean("enabled",true));service.runtime.publishUi();return;}
         if(action.equals("accessibility-settings")){AccessSettings.request(this,action);return;}
+        if(action.equals("notification-listener-settings")){try{startActivity(new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));}catch(Exception e){service.runtime.toast("无法打开系统通知使用权设置");}return;}
         if(action.equals("auto-pip")){getSharedPreferences("studio-display",MODE_PRIVATE).edit().putBoolean("autoPip",argument.optBoolean("enabled",false)).apply();return;}
         if(action.equals("enter-pip")){enterMiniWindow();return;}
         if(action.equals("open-shizuku")){try{Intent si=getPackageManager().getLaunchIntentForPackage("moe.shizuku.privileged.api");if(si!=null)startActivity(si);else startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://shizuku.rikka.app/")));}catch(Exception e){service.runtime.toast("请安装 Shizuku 应用");}return;}

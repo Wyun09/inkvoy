@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.3.3 (versionCode 63) — 2026-12-21
+- **Phone-Use 升级 + Set-of-Mark（SoM）视觉编号定位**：新增 `som_screenshot` 在截屏上自动叠加控件编号（无障碍树缺失时自动切换 4x6 坐标网格），支持按编号精准点击/长按/输入，并内置支付/转账/删除等高危动作确认拦截。
+- **系统通知流接入**：新增 `NotificationBridgeService` 与 `device_notifications` 工具，授权后支持自动提取最新短信/应用验证码（`latest_otp`）与通知过滤，设置页同步提供通知使用权状态与一键跳转。
+- **AI 浏览器界面重构**：采用纯陶瓷白单行顶栏 + 全屏视口 + 底部导航坞（后退/前进/刷新/AI 分析此页/DevTools/更多工具），收纳端口与扩展面板并自动同步原生 WebView 区域。
+- **修复**：加号菜单内「一键智能压缩」点击无反应的问题（`closeToolsMenu` 笔误修复为 `closeToolPop`）。
+
 ## v1.3.2 (versionCode 62) — 2026-12-21
 - **通知栏实时进度与完工/待确认提醒**：升级 `BridgeService` 与 `BridgeRuntime.reportTaskProgress`，实时显示当前步数、执行工具与耗时，提供通知栏「停止任务」按钮，任务结束或需用户确认时弹出提醒。
 - **一键智能压缩上下文 + 多模型容灾切换**：加号菜单新增「一键智能压缩」；`js/providers.js` 与模型设置页新增「容灾备用模型」，主模型限流或超时重试耗尽后自动切换。

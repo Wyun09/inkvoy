@@ -43,6 +43,9 @@ const PATHS = {
   maximize: '<path d="M8 4H5a1 1 0 0 0-1 1v3M16 4h3a1 1 0 0 1 1 1v3M8 20H5a1 1 0 0 1-1-1v-3M16 20h3a1 1 0 0 0 1-1v-3"/>',
   shield: '<path d="M12 3.5 5 6.5v5.3c0 4.2 3 7.4 7 8.7 4-1.3 7-4.5 7-8.7V6.5z"/><path d="M12 9v4.5"/><circle cx="12" cy="16" r=".6" fill="currentColor" stroke="none"/>',
   puzzle: '<path d="M14.5 4.5a2 2 0 1 0-4 0H7a1.5 1.5 0 0 0-1.5 1.5v3.5a2 2 0 1 1 0 4V17A1.5 1.5 0 0 0 7 18.5h3.5a2 2 0 1 0 4 0H18a1.5 1.5 0 0 0 1.5-1.5v-3.5a2 2 0 1 1 0-4V6A1.5 1.5 0 0 0 18 4.5z"/>',
+  bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
+  arrowRight: '<path d="M5 12h14M13 5l7 7-7 7"/>',
+  more: '<circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/>',
   cpu: '<rect x="6.5" y="6.5" width="11" height="11" rx="2"/><path d="M9.5 3.5v3M14.5 3.5v3M9.5 17.5v3M14.5 17.5v3M3.5 9.5h3M3.5 14.5h3M17.5 9.5h3M17.5 14.5h3"/>',
 };
 

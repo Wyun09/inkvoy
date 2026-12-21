@@ -33,6 +33,7 @@ const TOOL_CATEGORY_LABELS = {
   browser: '浏览网页',
   view_image: '查看图片',
   app_control: '操控应用',
+  device_notifications: '系统通知流',
   ask_user: '问答交互',
   update_plan: '更新计划',
   report_goal: '核验目标',

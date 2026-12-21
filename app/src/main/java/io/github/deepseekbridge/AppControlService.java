@@ -23,7 +23,10 @@ public class AppControlService extends AccessibilityService {
     private static final ExecutorService captures=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"app-capture-encoder");t.setDaemon(true);return t;});
     private final Handler main=new Handler(Looper.getMainLooper());
     private final Map<String,Target> references=new HashMap<>();
+    private final Map<Integer,SomMark> somMarks=new HashMap<>();
     private final Set<String> cancelled=Collections.synchronizedSet(new LinkedHashSet<>());
+    private static final java.util.regex.Pattern SENSITIVE_PATTERN=java.util.regex.Pattern.compile("(立即支付|确认支付|确认付款|去支付|付款|转账|汇款|确认转账|永久删除|彻底删除|删除账号|注销账号|卸载应用|卸载|清空数据|confirm\\s*pay|pay\\s*now|transfer|delete\\s*account|uninstall)",java.util.regex.Pattern.CASE_INSENSITIVE);
+    private static final class SomMark{int id,cx,cy,left,top,right,bottom;String ref,label;boolean clickable,editable;}
     private volatile boolean armed;
     private volatile int generation;
     private volatile String operationId="";
@@ -68,7 +71,7 @@ public class AppControlService extends AccessibilityService {
         CompletableFuture<JSONObject> future=new CompletableFuture<>();s.main.post(()->{if(future.isDone())return;try{s.perform(id,a,value->{if(!future.complete(value)){String capture=value.optString("captureFile");if(!capture.isEmpty())new File(capture).delete();}});}catch(Exception e){future.completeExceptionally(e);}});
         try{return future.get(8,TimeUnit.SECONDS);}catch(TimeoutException e){future.cancel(false);cancel(id);throw new IOException("App 操控结果未确认；请重新观察，不要重复操作");}catch(ExecutionException e){throw new IOException(e.getCause().getMessage());}
     }
-    void pause(){armed=false;generation++;operationId="";observation="";references.clear();if(stop!=null){try{((WindowManager)getSystemService(WINDOW_SERVICE)).removeView(stop);}catch(Exception ignored){}stop=null;}}
+    void pause(){armed=false;generation++;operationId="";observation="";references.clear();somMarks.clear();if(stop!=null){try{((WindowManager)getSystemService(WINDOW_SERVICE)).removeView(stop);}catch(Exception ignored){}stop=null;}}
     private void showStop(){
         if(stop!=null)return;
         android.widget.LinearLayout bar=new android.widget.LinearLayout(this);
@@ -119,6 +122,99 @@ public class AppControlService extends AccessibilityService {
         String label=a.optString("target"),resource=a.optString("resource_id");if(label.isEmpty()&&resource.isEmpty())throw new IOException("请提供观察到的 ref 或唯一的目标标签");List<AccessibilityNodeInfo> found=new ArrayList<>();find(root,label,resource,found,new int[]{0});if(found.size()!=1){for(AccessibilityNodeInfo n:found)n.recycle();throw new IOException(found.isEmpty()?"没有找到该目标，请重新观察":"目标标签不唯一，请使用 ref");}return found.get(0);
     }
     private void find(AccessibilityNodeInfo n,String label,String resource,List<AccessibilityNodeInfo> found,int[] count){if(++count[0]>1200||found.size()>1)return;if(n.isVisibleToUser()&&(resource.isEmpty()||resource.equals(n.getViewIdResourceName()))&&(label.isEmpty()||label.equals(text(n.getText()))||label.equals(text(n.getContentDescription()))))found.add(AccessibilityNodeInfo.obtain(n));for(int i=0;i<n.getChildCount()&&count[0]<1200&&found.size()<2;i++){AccessibilityNodeInfo child=n.getChild(i);if(child!=null)try{find(child,label,resource,found,count);}finally{child.recycle();}}}
+    private static String matchSensitive(String... texts){
+        for(String t:texts){
+            if(t==null||t.isEmpty())continue;
+            java.util.regex.Matcher m=SENSITIVE_PATTERN.matcher(t);
+            if(m.find())return m.group(1);
+        }
+        return "";
+    }
+    private List<SomMark> buildSomMarks(JSONObject snapshot)throws Exception{
+        somMarks.clear();
+        List<SomMark> list=new ArrayList<>();
+        JSONArray nodes=snapshot.optJSONArray("nodes");
+        int w=Math.max(1,observedWidth),h=Math.max(1,observedHeight);
+        if(nodes!=null){
+            for(int i=0;i<nodes.length()&&list.size()<48;i++){
+                JSONObject n=nodes.optJSONObject(i);if(n==null)continue;
+                if(!n.optBoolean("enabled",true))continue;
+                boolean interactive=n.optBoolean("clickable")||n.optBoolean("editable")||n.optBoolean("scrollable");
+                if(!interactive)continue;
+                JSONArray b=n.optJSONArray("bounds");if(b==null||b.length()<4)continue;
+                int l=Math.max(0,b.optInt(0)),t=Math.max(0,b.optInt(1)),r=Math.min(w,b.optInt(2)),bt=Math.min(h,b.optInt(3));
+                if(r-l<16||bt-t<16)continue;
+                int cx=(l+r)/2,cy=(t+bt)/2;
+                boolean dup=false;
+                for(SomMark prev:list){if(Math.abs(prev.cx-cx)<24&&Math.abs(prev.cy-cy)<24){dup=true;break;}}
+                if(dup)continue;
+                SomMark m=new SomMark();
+                m.id=list.size()+1;m.left=l;m.top=t;m.right=r;m.bottom=bt;m.cx=cx;m.cy=cy;
+                m.ref=n.optString("ref");m.clickable=n.optBoolean("clickable");m.editable=n.optBoolean("editable");
+                String lbl=n.optString("text");if(lbl.isEmpty())lbl=n.optString("label");if(lbl.isEmpty())lbl=n.optString("resourceId");
+                m.label=lbl.length()>48?lbl.substring(0,48):lbl;
+                list.add(m);somMarks.put(m.id,m);
+            }
+        }
+        boolean isGrid=list.size()<4;
+        if(isGrid){
+            somMarks.clear();list.clear();
+            int cols=4,rows=6;
+            int topPad=(int)(h*0.07f),botPad=(int)(h*0.07f),usableH=Math.max(1,h-topPad-botPad);
+            for(int r=0;r<rows;r++){
+                for(int c=0;c<cols;c++){
+                    SomMark m=new SomMark();
+                    m.id=list.size()+1;
+                    m.left=c*w/cols;m.right=(c+1)*w/cols;
+                    m.top=topPad+r*usableH/rows;m.bottom=topPad+(r+1)*usableH/rows;
+                    m.cx=(m.left+m.right)/2;m.cy=(m.top+m.bottom)/2;
+                    m.ref="";m.label="grid("+c+","+r+")";m.clickable=true;m.editable=false;
+                    list.add(m);somMarks.put(m.id,m);
+                }
+            }
+        }
+        JSONArray marksJson=new JSONArray();
+        for(SomMark m:list){
+            marksJson.put(new JSONObject().put("id",m.id).put("label",m.label).put("cx",m.cx).put("cy",m.cy).put("clickable",m.clickable).put("editable",m.editable).put("ref",m.ref));
+        }
+        snapshot.put("somMode",isGrid?"grid":"nodes").put("marks",marksJson);
+        return list;
+    }
+    private static void drawSomOverlay(Bitmap bmp,List<SomMark> marks,boolean isGrid){
+        if(bmp==null||marks==null||marks.isEmpty())return;
+        Canvas canvas=new Canvas(bmp);
+        float scale=Math.max(1f,bmp.getWidth()/1080f);
+        Paint boxPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        boxPaint.setStyle(Paint.Style.STROKE);
+        boxPaint.setStrokeWidth(2.4f*scale);
+        boxPaint.setColor(isGrid?0x662563EB:0xCC2563EB);
+        Paint badgeBg=new Paint(Paint.ANTI_ALIAS_FLAG);
+        badgeBg.setStyle(Paint.Style.FILL);
+        badgeBg.setColor(0xE6111827);
+        Paint badgeText=new Paint(Paint.ANTI_ALIAS_FLAG);
+        badgeText.setColor(Color.WHITE);
+        badgeText.setTypeface(Typeface.DEFAULT_BOLD);
+        badgeText.setTextSize(26f*scale);
+        badgeText.setTextAlign(Paint.Align.CENTER);
+        Paint.FontMetrics fm=badgeText.getFontMetrics();
+        float textOffset=(fm.descent-fm.ascent)/2f-fm.descent;
+        float padX=10f*scale,badgeH=34f*scale,radius=10f*scale;
+        for(SomMark m:marks){
+            if(isGrid){
+                canvas.drawLine(m.cx-14f*scale,m.cy,m.cx+14f*scale,m.cy,boxPaint);
+                canvas.drawLine(m.cx,m.cy-14f*scale,m.cx,m.cy+14f*scale,boxPaint);
+            }else{
+                canvas.drawRoundRect(new RectF(m.left,m.top,m.right,m.bottom),8f*scale,8f*scale,boxPaint);
+            }
+            String num=String.valueOf(m.id);
+            float tw=badgeText.measureText(num);
+            float bw=Math.max(badgeH,tw+padX*2f);
+            float bx=isGrid?(m.cx-bw/2f):Math.max(2f,Math.min(bmp.getWidth()-bw-2f,m.left));
+            float by=isGrid?(m.cy-badgeH/2f):Math.max(2f,Math.min(bmp.getHeight()-badgeH-2f,m.top));
+            canvas.drawRoundRect(new RectF(bx,by,bx+bw,by+badgeH),radius,radius,badgeBg);
+            canvas.drawText(num,bx+bw/2f,by+badgeH/2f+textOffset,badgeText);
+        }
+    }
     void perform(String id,JSONObject a,Result reply)throws Exception{
         guard();if(cancelled.contains(id))throw new IOException("此 App 操作已取消，未执行");if(!operationId.isEmpty())throw new IOException("另一个 App 操作尚未结束");final int ticket=generation;final String action=a.getString("action");operationId=id;
         Result finish=value->{if(operationId.equals(id))operationId="";reply.done(value);};
@@ -126,7 +222,34 @@ public class AppControlService extends AccessibilityService {
             if(action.equals("launch")){String pkg=a.getString("package");if(protectedPackage(this,pkg)||!allowed(this).contains(pkg))throw new IOException("此 App 不在用户选择范围内");Intent intent=getPackageManager().getLaunchIntentForPackage(pkg);if(intent==null)throw new IOException("App 不可启动");startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));after(ticket,action,true,finish,350);return;}
             if(action.equals("observe")){finish.done(observe());return;}
             AccessibilityNodeInfo root=foreground();try{
-                if(action.equals("screenshot")){if(Build.VERSION.SDK_INT<30)throw new IOException("Android 11 以下可使用界面元素观察，系统截图需 Android 11+");screenshot(ticket,observe(),scrollEpoch,finish);return;}
+                if(action.equals("screenshot")||action.equals("som_screenshot")){
+                    if(Build.VERSION.SDK_INT<30)throw new IOException("Android 11 以下可使用界面元素观察，系统截图需 Android 11+");
+                    boolean withSom=action.equals("som_screenshot")||a.optBoolean("som",false);
+                    JSONObject snap=observe();
+                    List<SomMark> marks=withSom?buildSomMarks(snap):Collections.emptyList();
+                    boolean isGrid=withSom&&"grid".equals(snap.optString("somMode"));
+                    screenshot(ticket,snap,scrollEpoch,withSom,marks,isGrid,finish);return;
+                }
+                int markId=a.optInt("mark",0);
+                if(markId>0&&(action.equals("click")||action.equals("long_click")||action.equals("type"))){
+                    SomMark m=somMarks.get(markId);
+                    if(m==null)throw new IOException("编号 ["+markId+"] 不存在或已过期，请先调用 som_screenshot 获取最新编号");
+                    DisplayMetrics d=screen();
+                    if(!String.valueOf(root.getPackageName()).equals(observedPackage)||root.getWindowId()!=observedWindow||d.widthPixels!=observedWidth||d.heightPixels!=observedHeight||observedEpoch!=scrollEpoch||SystemClock.uptimeMillis()-observedAt>30000)throw new IOException("SoM 视觉编号已过期，请重新执行 som_screenshot");
+                    if(!a.optBoolean("confirm_sensitive",false)&&(action.equals("click")||action.equals("long_click"))){
+                        String hit=matchSensitive(m.label);
+                        if(!hit.isEmpty()){finish.done(new JSONObject().put("ok",false).put("requiresConfirmation",true).put("sensitiveMatch",hit).put("mark",markId).put("error","检测到高风险敏感操作（「"+hit+"」），请先调用 ask_user 向用户确认后再传入 confirm_sensitive=true 执行"));return;}
+                    }
+                    if(action.equals("type")&&!m.ref.isEmpty()){
+                        a.put("ref",m.ref);
+                    }else{
+                        Path path=new Path();path.moveTo(m.cx,m.cy);
+                        long dur=action.equals("long_click")?600:60;
+                        boolean accepted=dispatchGesture(new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path,0,dur)).build(),new GestureResultCallback(){@Override public void onCompleted(GestureDescription g){after(ticket,action,true,finish,180);}@Override public void onCancelled(GestureDescription g){finish.done(failure("手势被中断；请观察结果，不要自动重试"));}},main);
+                        if(!accepted)finish.done(failure("系统未接受手势"));
+                        return;
+                    }
+                }
                 if(action.equals("back")||action.equals("home")||action.equals("recents")){int global=action.equals("back")?GLOBAL_ACTION_BACK:action.equals("home")?GLOBAL_ACTION_HOME:GLOBAL_ACTION_RECENTS;after(ticket,action,performGlobalAction(global),finish,220);return;}
                 if(action.equals("swipe")||a.has("x")&&action.equals("click")){
                     DisplayMetrics d=screen();if(!a.optString("observation").equals(observation)||!String.valueOf(root.getPackageName()).equals(observedPackage)||root.getWindowId()!=observedWindow||d.widthPixels!=observedWidth||d.heightPixels!=observedHeight||observedEpoch!=scrollEpoch||SystemClock.uptimeMillis()-observedAt>30000)throw new IOException("坐标观察已过期，请重新 observe 或 screenshot");
@@ -136,7 +259,7 @@ public class AppControlService extends AccessibilityService {
                 AccessibilityNodeInfo n=target(root,a);try{if(!n.isVisibleToUser()||!n.isEnabled())throw new IOException("目标当前不可操作");boolean ok;
                     if(action.equals("type")||action.equals("clear")){if(!n.isEditable())throw new IOException("目标不是可编辑输入框");String value=action.equals("clear")?"":a.getString("text");if(value.length()>16000)throw new IOException("输入超过 16000 字符");if(!action.equals("clear")&&!a.optBoolean("clear",true)){if(n.isPassword())throw new IOException("密码框不支持读取后追加，请替换输入或由用户输入");value=String.valueOf(n.getText()==null?"":n.getText())+value;}Bundle b=new Bundle();b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,value);ok=n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,b);}
                     else if(action.equals("scroll"))ok=n.performAction(a.optString("direction","forward").equals("backward")?AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD:AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
-                    else if(action.equals("click")||action.equals("long_click")){int act=action.equals("click")?AccessibilityNodeInfo.ACTION_CLICK:AccessibilityNodeInfo.ACTION_LONG_CLICK;AccessibilityNodeInfo click=AccessibilityNodeInfo.obtain(n);try{for(int i=0;i<5;i++){if((act==AccessibilityNodeInfo.ACTION_CLICK?click.isClickable():click.isLongClickable()))break;AccessibilityNodeInfo parent=click.getParent();if(parent==null)break;click.recycle();click=parent;}ok=click.performAction(act);}finally{click.recycle();}}
+                    else if(action.equals("click")||action.equals("long_click")){if(!a.optBoolean("confirm_sensitive",false)){String hit=matchSensitive(text(n.getText()),text(n.getContentDescription()),a.optString("target"));if(!hit.isEmpty()){finish.done(new JSONObject().put("ok",false).put("requiresConfirmation",true).put("sensitiveMatch",hit).put("error","检测到高风险敏感操作（「"+hit+"」），请先调用 ask_user 向用户确认后再传入 confirm_sensitive=true 执行"));return;}}int act=action.equals("click")?AccessibilityNodeInfo.ACTION_CLICK:AccessibilityNodeInfo.ACTION_LONG_CLICK;AccessibilityNodeInfo click=AccessibilityNodeInfo.obtain(n);try{for(int i=0;i<5;i++){if((act==AccessibilityNodeInfo.ACTION_CLICK?click.isClickable():click.isLongClickable()))break;AccessibilityNodeInfo parent=click.getParent();if(parent==null)break;click.recycle();click=parent;}ok=click.performAction(act);}finally{click.recycle();}}
                     else throw new IOException("不支持的 App 操作");after(ticket,action,ok,finish,180);
                 }finally{n.recycle();}
             }finally{root.recycle();}
@@ -147,17 +270,18 @@ public class AppControlService extends AccessibilityService {
         guard();if(generation!=ticket||scrollEpoch!=epoch)throw new IOException("截图期间界面已变化，请重新观察");
         AccessibilityNodeInfo root=foreground();try{DisplayMetrics d=screen();JSONObject viewport=snapshot.getJSONObject("viewport");if(!snapshot.getString("package").equals(String.valueOf(root.getPackageName()))||snapshot.getInt("window")!=root.getWindowId()||viewport.getInt("width")!=d.widthPixels||viewport.getInt("height")!=d.heightPixels)throw new IOException("截图期间 App 或屏幕已变化，请重新观察");}finally{root.recycle();}
     }
-    private void screenshot(int ticket,JSONObject snapshot,int epoch,Result finish){
+    private void screenshot(int ticket,JSONObject snapshot,int epoch,boolean withSom,List<SomMark> marksSnapshot,boolean isGrid,Result finish){
         takeScreenshot(Display.DEFAULT_DISPLAY,getMainExecutor(),new TakeScreenshotCallback(){
             public void onFailure(int code){finish.done(failure("系统截图未成功（"+code+"），受保护窗口不会绕过限制"));}
             public void onSuccess(ScreenshotResult result){
                 try{verifyCapture(ticket,snapshot,epoch);}catch(Exception e){result.getHardwareBuffer().close();finish.done(failure(e.getMessage()));return;}
-                // Pixel conversion, compression and disk writes must never block the UI thread.
+                // Pixel conversion, SoM overlay rendering, compression and disk writes must never block the UI thread.
                 captures.execute(()->{
                     File file=null;Bitmap image=null,pixels=null;String error=null;
                     try{
                         image=Bitmap.wrapHardwareBuffer(result.getHardwareBuffer(),result.getColorSpace());if(image==null)throw new IOException("截图无法解码");
-                        pixels=image.copy(Bitmap.Config.ARGB_8888,false);if(pixels==null)throw new IOException("截图像素无法读取");
+                        pixels=image.copy(Bitmap.Config.ARGB_8888,withSom);if(pixels==null)throw new IOException("截图像素无法读取");
+                        if(withSom&&marksSnapshot!=null&&!marksSnapshot.isEmpty()){drawSomOverlay(pixels,marksSnapshot,isGrid);}
                         File dir=new File(getCacheDir(),"app-captures");if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException("无法创建截图目录");file=new File(dir,UUID.randomUUID()+".png");
                         try(OutputStream out=new FileOutputStream(file)){if(!pixels.compress(Bitmap.CompressFormat.PNG,100,out))throw new IOException("截图编码失败");}
                     }catch(Exception e){error=e.getMessage();}finally{if(pixels!=null)pixels.recycle();if(image!=null)image.recycle();result.getHardwareBuffer().close();}

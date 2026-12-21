@@ -684,7 +684,7 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
     closeToolPop();
   });
   $('pop-quick-compact')?.addEventListener('click', async () => {
-    closeToolsMenu();
+    closeToolPop();
     try {
       toast('正在智能提炼历史上下文…');
       const cp = await client.compact();
@@ -1204,18 +1204,55 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
       renderDevtoolsBody();
     }
   }
+  const closeCompPanels = (except = '') => {
+    if (except !== 'more' && $('comp-more-panel')) {
+      $('comp-more-panel').hidden = true;
+      $('btn-comp-more')?.classList.remove('active');
+    }
+    if (except !== 'script' && $('comp-script-box')) {
+      $('comp-script-box').classList.remove('is-open');
+    }
+    if (except !== 'devtools' && $('comp-devtools-drawer')) {
+      $('comp-devtools-drawer').hidden = true;
+      $('btn-comp-devtools')?.classList.remove('active', 'primary');
+    }
+  };
+  $('btn-comp-more')?.addEventListener('click', () => {
+    const panel = $('comp-more-panel');
+    if (!panel) return;
+    const willOpen = panel.hidden;
+    closeCompPanels(willOpen ? 'more' : '');
+    panel.hidden = !willOpen;
+    $('btn-comp-more')?.classList.toggle('active', willOpen);
+    requestAnimationFrame(syncNativeSurface);
+  });
+  $('btn-comp-ask-ai')?.addEventListener('click', () => {
+    const curUrl = ($('comp-url-input')?.value || '').trim();
+    closeCompPanels();
+    navigate('chat');
+    const inp = $('chat-input');
+    if (inp) {
+      inp.value = curUrl
+        ? `请观察当前 AI 浏览器打开的页面（${curUrl}），总结核心内容并告诉我接下来可以做什么。`
+        : '请观察当前 AI 浏览器中的页面并帮我分析。';
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+      inp.focus();
+    }
+  });
   $('btn-comp-devtools')?.addEventListener('click', () => {
     const drawer = $('comp-devtools-drawer');
     if (!drawer) return;
-    drawer.hidden = !drawer.hidden;
-    $('btn-comp-devtools').classList.toggle('primary', !drawer.hidden);
+    const willOpen = drawer.hidden;
+    closeCompPanels(willOpen ? 'devtools' : '');
+    drawer.hidden = !willOpen;
+    $('btn-comp-devtools').classList.toggle('active', willOpen);
     requestAnimationFrame(syncNativeSurface);
-    if (!drawer.hidden) void refreshDevtools();
+    if (willOpen) void refreshDevtools();
   });
   $('dt-close')?.addEventListener('click', () => {
     const drawer = $('comp-devtools-drawer');
     if (drawer) drawer.hidden = true;
-    $('btn-comp-devtools')?.classList.remove('primary');
+    $('btn-comp-devtools')?.classList.remove('active', 'primary');
     requestAnimationFrame(syncNativeSurface);
   });
   $('dt-refresh')?.addEventListener('click', () => void refreshDevtools());
@@ -1254,7 +1291,10 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
     }
   });
   $('btn-comp-script').addEventListener('click', () => {
-    $('comp-script-box').classList.toggle('is-open');
+    const willOpen = !$('comp-script-box').classList.contains('is-open');
+    closeCompPanels(willOpen ? 'script' : '');
+    $('comp-script-box').classList.toggle('is-open', willOpen);
+    if (willOpen) $('comp-script-input')?.focus();
     requestAnimationFrame(syncNativeSurface);
   });
   $('btn-comp-script-close').addEventListener('click', () => {

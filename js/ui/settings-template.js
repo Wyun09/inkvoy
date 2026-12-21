@@ -414,6 +414,22 @@ export function buildSettingsShellHtml({ presets, builtinSkills, toastStyles, pr
             </div>
           </div>
 
+          <div class="s-sec-title">系统通知流（验证码自动读取）</div>
+          <div class="s-group s-form-card">
+            <div class="s-row">
+              <span class="s-row-ic">${svgIcon('bell', 'ic sm')}</span>
+              <div class="s-row-info">
+                <div class="s-row-title" id="s-nl-conn-title">正在检测通知使用权…</div>
+                <div class="s-row-sub" id="s-nl-notice">授权后，Phone-Use 可自动读取短信/应用验证码并监听告警通知</div>
+              </div>
+              <span class="s-ext-pill muted" id="s-nl-pill">未开启</span>
+            </div>
+            <div class="s-ac-actions">
+              <button type="button" class="s-pill primary" id="s-nl-open-sys">开启通知使用权</button>
+              <button type="button" class="s-pill" id="s-nl-refresh">刷新状态</button>
+            </div>
+          </div>
+
           <div class="s-sec-title">本次操控授权</div>
           <div class="s-group s-form-card">
             <div class="s-row">
