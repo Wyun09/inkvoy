@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.2.8 (versionCode 58) — 2026-12-20
+- **CI 与测试全绿修复**：修复 `client.test.mjs` 会话路径隔离与 durable 保存断言、`providers.test.mjs` 工具校验文案正则、以及无 Playwright 环境下 `core-browser`/`core-dom-text` DOM 夹具的优雅跳过；锚定会话级时间前缀以稳定长对话复用。
+- **XSS 安全审计与加固**：新增 `js/ui/sanitize.js`（`escapeHtml` / `safeUrl` / `sanitizeHtml`），加固 Markdown 链接与流式 DOM 同步，新增 `test/xss-security.test.mjs` 回归测试。
+- **大单体文件模块化拆分**：从 `settings-view.js`、`studio.js`、`chat-view.js`、`client.js` 与 `ComputerBrowser.java` 拆出独立模板/渲染/工具声明/路径隔离/辅助模块。
+- **构建、打包与发版治理**：加固 `scripts/build-apk.sh`（POSIX 兼容、严格签名保护、SHA-256 摘要、可选 Download 拷贝）；新增 `scripts/verify-version-sync.mjs`、`scripts/pack-release.mjs`、`app/src/main/jniLibs/PROVENANCE.md` 与 GitHub Actions `v*` Tag 自动创建 Release。
+
 ## v1.2.7 (versionCode 57) — 2026-12-20
 - **工作区会话子路径隔离**：每个会话自动分配 `$WORKSPACE/sessions/s-<id>` 独立子目录，默认读写与终端 `cwd` 均落在该目录，共享同一根目录，跨会话 (`../`) 与根目录 (`/workspace/...`) 无缝访问。
 - **工作区陶瓷白 UI 重构**：三视图切换（当前会话 / 根目录 / 本机工具链）、面包屑导航、实时过滤、代码高亮预览与编辑、一键 `@引用`、以及可视化本机工具链管理面板（`inkvoy_env` / `inkvoy_install_python` / `inkvoy_install_pkg` / `inkvoy_clean` / `inkvoy_migrate_toolchain`）。
@@ -7,7 +13,7 @@
 - **AI 代码编辑可视化 Diff 与检查点 (`/undo`)**：每次 `write_file` 前自动快照，聊天内展示 `+N / -M` 变更卡片、可展开 Diff、单文件撤回、本轮一键回退及 `/undo` 撤回上一轮修改与对话。
 - **内置开发浏览器轻量 DevTools**：`ComputerBrowser` 原生捕获 `Console` 日志/未捕获异常与 `fetch`/`XHR` 请求，底部抽屉支持「一键发给 AI 排查」。
 
-All notable changes to **Inkvoy** (Android Host-Direct Lite series, `v1.0.0` – `v1.2.7`) are documented below.
+All notable changes to **Inkvoy** (Android Host-Direct Lite series, `v1.0.0` – `v1.2.8`) are documented below.
 
 ---
 

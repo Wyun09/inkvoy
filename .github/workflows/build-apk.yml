@@ -3,10 +3,11 @@ name: Build Inkvoy APK
 on:
   push:
     branches: [main]
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-apk:
@@ -27,9 +28,10 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Install dependencies & run tests
+      - name: Install dependencies & verify
         run: |
           npm install
+          node scripts/verify-version-sync.mjs
           npm test
 
       - name: Build & sign Android APK
@@ -41,5 +43,18 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: inkvoy-apk
-          path: dist/*.apk
+          path: |
+            dist/inkvoy-*-lite.apk
+            dist/inkvoy-latest.apk
+            dist/*.sha256
           if-no-files-found: error
+
+      - name: Publish GitHub Release on tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/inkvoy-*-lite.apk
+            dist/inkvoy-latest.apk
+            dist/*.sha256

@@ -463,9 +463,9 @@ test('a dedicated profile persists, while an unrelated existing profile is refus
 });
 
 test('real DOM: scoped completion, explicit mode, image decoding and transparent upload overlays', async t => {
-  const { chromium } = await import('playwright');
   let browser;
   try {
+    const { chromium } = await import('playwright');
     browser = await chromium.launch({ headless: true, ...(process.platform === 'win32' ? { channel: 'msedge' } : {}) });
   } catch {
     t.skip('Install a Playwright Chromium browser (or Microsoft Edge on Windows) to run the local DOM fixture.');

@@ -19,5 +19,6 @@ jobs:
         with:
           node-version: 20
       - run: npm install
+      - run: node scripts/verify-version-sync.mjs
       - run: npm run build:assets
       - run: npm test

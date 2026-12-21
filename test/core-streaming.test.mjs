@@ -5,7 +5,7 @@ import { ContentEnvelopeDecoder } from '../js/core/streaming.js';
 function decodeChunks(chunks) {
   const decoder = new ContentEnvelopeDecoder();
   const deltas = chunks.map((chunk) => decoder.push(chunk));
-  assert.ok(deltas.every((delta) => delta.isWellFormed()), 'Each delta is safe for independent UTF-8 encoding');
+  assert.ok(deltas.every((delta) => (typeof delta.isWellFormed === 'function' ? delta.isWellFormed() : !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(delta))), 'Each delta is safe for independent UTF-8 encoding');
   assert.equal(deltas.join(''), decoder.content);
   return decoder.content;
 }

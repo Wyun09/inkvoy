@@ -42,27 +42,8 @@ public final class ComputerBrowser {
     private float baseScale;
     private String requestedUrl="";
     private final ArrayDeque<JSONObject> consoleLogs=new ArrayDeque<>();
-    private static final int MAX_DEVTOOLS_LOGS=120;
-    private static final String DEVTOOLS_HOOK_JS=
-        "(function(){if(globalThis.__inkvoyDevtoolsInstalled)return;globalThis.__inkvoyDevtoolsInstalled=true;"+
-        "var store=globalThis.__inkvoyDevtools={net:[],err:[]};"+
-        "function push(arr,item){arr.push(item);if(arr.length>100)arr.shift();}"+
-        "if(typeof window.fetch==='function'){var origFetch=window.fetch;window.fetch=function(input,init){"+
-        "var t0=Date.now();var url=typeof input==='string'?input:(input&&input.url?input.url:String(input));"+
-        "var method=(init&&init.method)||(input&&input.method)||'GET';"+
-        "return origFetch.apply(this,arguments).then(function(res){"+
-        "push(store.net,{method:String(method).toUpperCase(),url:String(url).slice(0,500),status:res.status,ok:res.ok,durationMs:Date.now()-t0,ts:Date.now()});return res;"+
-        "},function(err){"+
-        "push(store.net,{method:String(method).toUpperCase(),url:String(url).slice(0,500),status:0,ok:false,error:String(err&&err.message||err).slice(0,240),durationMs:Date.now()-t0,ts:Date.now()});throw err;"+
-        "});};}"+
-        "if(typeof XMLHttpRequest==='function'){var oOpen=XMLHttpRequest.prototype.open,oSend=XMLHttpRequest.prototype.send;"+
-        "XMLHttpRequest.prototype.open=function(m,u){this.__ivM=String(m||'GET').toUpperCase();this.__ivU=String(u||'').slice(0,500);return oOpen.apply(this,arguments);};"+
-        "XMLHttpRequest.prototype.send=function(){var xhr=this,t0=Date.now();"+
-        "xhr.addEventListener('loadend',function(){push(store.net,{method:xhr.__ivM||'GET',url:xhr.__ivU||'',status:xhr.status||0,ok:xhr.status>=200&&xhr.status<400,durationMs:Date.now()-t0,ts:Date.now()});});"+
-        "return oSend.apply(this,arguments);};}"+
-        "window.addEventListener('error',function(e){push(store.err,{level:'ERROR',message:String(e.message||'Script error').slice(0,600),source:String(e.filename||'').slice(0,240),line:e.lineno||0,ts:Date.now()});});"+
-        "window.addEventListener('unhandledrejection',function(e){var r=e&&e.reason;push(store.err,{level:'ERROR',message:'UnhandledRejection: '+String(r&&r.message||r||'').slice(0,500),source:'',line:0,ts:Date.now()});});"+
-        "})();";
+    private static final int MAX_DEVTOOLS_LOGS=ComputerBrowserHelpers.MAX_DEVTOOLS_LOGS;
+    private static final String DEVTOOLS_HOOK_JS=ComputerBrowserHelpers.DEVTOOLS_HOOK_JS;
 
     public ComputerBrowser(Context context,Listener listener){
         this.context=context;this.listener=listener;activityContext=new MutableContextWrapper(context);
@@ -400,8 +381,8 @@ public final class ComputerBrowser {
         }finally{input.endBatchEdit();}
     }
     static void applyKey(JSONObject a,WebView web)throws Exception{String key=a.optString("key");if(key.equalsIgnoreCase("SELECTALL")||key.equalsIgnoreCase("CTRL+A")){InputConnection input=web.onCreateInputConnection(new EditorInfo());if(input==null||!input.performContextMenuAction(android.R.id.selectAll))throw new IOException("当前输入框未接受全选");}else{int code=keyCode(key);if(code==-1)throw new IOException("不支持的按键");web.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,code));web.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP,code));}}
-    static String actionLabel(String action){switch(action){case "open":return "AI 正在打开网页";case "observe":return "AI 正在观察页面";case "move":return "AI 正在移动光标";case "click":return "AI 正在点击";case "type":return "AI 正在输入";case "clear":case "delete":return "AI 正在删除文本";case "zoom":return "AI 正在缩放";case "key":return "AI 正在按键";case "scroll":return "AI 正在滚动";case "script":return "AI 正在执行网页脚本";default:return "AI 正在浏览";}}
-    static int keyCode(String key){switch(key.toUpperCase(Locale.ROOT)){case "ENTER":return KeyEvent.KEYCODE_ENTER;case "TAB":return KeyEvent.KEYCODE_TAB;case "ESCAPE":return KeyEvent.KEYCODE_ESCAPE;case "BACKSPACE":return KeyEvent.KEYCODE_DEL;case "DELETE":return KeyEvent.KEYCODE_FORWARD_DEL;case "ARROWUP":return KeyEvent.KEYCODE_DPAD_UP;case "ARROWDOWN":return KeyEvent.KEYCODE_DPAD_DOWN;case "ARROWLEFT":return KeyEvent.KEYCODE_DPAD_LEFT;case "ARROWRIGHT":return KeyEvent.KEYCODE_DPAD_RIGHT;case "HOME":return KeyEvent.KEYCODE_MOVE_HOME;case "END":return KeyEvent.KEYCODE_MOVE_END;default:return -1;}}
+    static String actionLabel(String action){return ComputerBrowserHelpers.actionLabel(action);}
+    static int keyCode(String key){return ComputerBrowserHelpers.keyCode(key);}
     private void touch(int action,float x,float y){long now=SystemClock.uptimeMillis();if(action==MotionEvent.ACTION_DOWN)mouseDown=now;MotionEvent.PointerProperties pointer=new MotionEvent.PointerProperties();pointer.id=0;pointer.toolType=MotionEvent.TOOL_TYPE_MOUSE;MotionEvent.PointerCoords point=new MotionEvent.PointerCoords();point.x=x;point.y=y;point.pressure=action==MotionEvent.ACTION_DOWN?1:0;point.size=1;MotionEvent event=MotionEvent.obtain(mouseDown,now,action,1,new MotionEvent.PointerProperties[]{pointer},new MotionEvent.PointerCoords[]{point},0,action==MotionEvent.ACTION_DOWN?MotionEvent.BUTTON_PRIMARY:0,1,1,0,0,InputDevice.SOURCE_MOUSE,0);web.dispatchTouchEvent(event);event.recycle();}
     private void hover(float x,float y){long now=SystemClock.uptimeMillis();MotionEvent event=MotionEvent.obtain(now,now,MotionEvent.ACTION_HOVER_MOVE,x,y,0);event.setSource(android.view.InputDevice.SOURCE_MOUSE);if(web instanceof PageWebView)((PageWebView)web).mouseHover(event);else web.dispatchGenericMotionEvent(event);event.recycle();}
     private void waitLoaded(int token,StudioRuntime.Reply reply,int tries){if(token!=epoch||closed)return;if((loading||navigationPending)&&tries<55){main.postDelayed(()->waitLoaded(token,reply,tries+1),180);return;}if(navigationPending){reply.done(false,"网页导航尚未提交，未返回旧页面；请重新 observe 确认目标网址");return;}observe(token,reply);}

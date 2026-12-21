@@ -1,16 +1,15 @@
 {
   "appId": "inkvoy",
   "name": "Inkvoy",
-  "version": "1.2.7",
-  "versionCode": 57,
+  "version": "1.2.8",
+  "versionCode": 58,
   "releasedAt": "2026-12-20",
-  "title": "会话工作区子路径隔离与重构、Plan/Act、Diff 撤回与浏览器 DevTools",
-  "notes": "全面升级工作区结构与陶瓷白 UI：每个会话自动分配独立子目录且共享根目录互通；新增本机工具链可视化管理、Plan/Act 双模式、AGENTS.md、自定义斜杠指令、代码 Diff 检查点 (/undo) 与内置浏览器轻量 DevTools。",
+  "title": "工程质量全面加固：CI 全绿、XSS 防护、大模块拆分与自动化发版",
+  "notes": "面向工程稳定性与安全性的全面治理版本：修复全部 CI/单元测试与会话前缀复用问题；新增统一 XSS 净化层与安全回归测试；拆分前后端大单体文件；加固 APK 构建签名脚本并上线 Tag 自动发版与版本一致性校验。",
   "changelog": [
-    "工作区会话子路径隔离：每个会话自动分配 sessions/s-<id> 子目录，AI 读写与终端默认 cwd 落在该目录，同时支持 ../ 与 /workspace/... 跨会话/根目录无缝访问",
-    "重构工作区陶瓷白 UI：全新「当前会话 / 根目录 / 本机工具链」三视图切换，支持面包屑导航、实时搜索、代码高亮预览/编辑、一键 @引用文件，以及可视化环境体检与扩展包安装",
-    "上线 Plan / Act 双模式切换（顶栏与加号菜单一键切换）、自动加载 AGENTS.md 与 INKVOY.md，并在设置页支持自定义 / 斜杠快捷指令",
-    "新增 AI 改代码可视化 Diff 卡片与轮次检查点：自动记录改前快照，支持展开 Diff、单文件撤回、回退本轮修改及 /undo 指令",
-    "内置开发浏览器新增轻量 DevTools 抽屉：实时捕获 Console 日志/报错与 fetch/XHR 请求，支持一键发给 AI 排查"
+    "修复 CI 与自动化测试：适配 v1.2.7 会话隔离路径与断言、优雅跳过无 Playwright 环境下的 DOM 夹具测试，并锚定会话级时间前缀以稳定对话复用与 30 轮工具调用",
+    "安全加固：新增集中式 XSS 过滤与 URL 协议白名单模块（js/ui/sanitize.js），加固 Markdown 渲染与内联链接，并新增 xss-security 自动化回归测试",
+    "大单体文件模块化拆分：拆分 settings-template.js、studio-template.js、chat-markdown.js、client-tools.js、client-session-paths.js 及 ComputerBrowserHelpers.java，降低模块耦合",
+    "构建与发布治理：build-apk.sh 改为 POSIX 兼容循环、支持严格签名校验与可选 Download 拷贝；新增版本一致性校验脚本、规范化无冗余层级 zip 打包脚本、jniLibs SHA-256 来源清单，以及 GitHub Actions Tag 自动发版"
   ]
 }

@@ -46,9 +46,9 @@ test('protected transport withholds only unfinished closing delimiters and prese
 });
 
 test('captured DeepSeek DOM preserves fenced JSON and ignores language/copy/download UI', async t => {
-  const { chromium } = await import('playwright');
   let browser;
   try {
+    const { chromium } = await import('playwright');
     browser = await chromium.launch({ headless: true, ...(process.platform === 'win32' ? { channel: 'msedge' } : {}) });
   } catch {
     t.skip('Install a Playwright Chromium browser or Microsoft Edge to run the offline captured-DOM fixture.');

@@ -1,11 +1,13 @@
 {
   "name": "inkvoy",
-  "version": "1.2.7",
+  "version": "1.2.8",
   "private": true,
   "type": "module",
   "scripts": {
     "build:assets": "node scripts/build-assets.mjs",
-    "test": "node --test --test-concurrency=3 test/core-*.test.mjs test/client.test.mjs test/providers.test.mjs test/refactor-verify.test.mjs"
+    "test": "node --test --test-concurrency=3 test/core-*.test.mjs test/client.test.mjs test/providers.test.mjs test/refactor-verify.test.mjs test/xss-security.test.mjs",
+    "verify:version": "node scripts/verify-version-sync.mjs",
+    "pack:release": "node scripts/pack-release.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/client": "2.3.1",
