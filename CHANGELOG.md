@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.3.0 (versionCode 60) — 2026-12-21
+- **修复侧边栏「导入」按钮点击无响应**：修正 `js/ui/studio.js` 中 `uiAction('import-chat')` 误写为未定义标识符的问题（改为 `uiAct('import-chat')`），并补齐导入完成后的应用内 Toast 提示。
+
 ## v1.2.9 (versionCode 59) — 2026-12-21
 - **一键导入 / 恢复 JSON 会话**：侧边栏顶部与「设置 → 会话与数据」新增一键导入 JSON 会话，调用原生文件选择器读取并自动创建到侧边栏，兼容单会话导出、多会话备份及纯消息数组格式。
 - **顶栏清爽排版**：移除顶栏遮挡标题的 Token 徽章并放宽标题宽度（上下文与 Token 统计仍在 `+` 菜单上下文面板查看）。
@@ -17,7 +20,7 @@
 - **AI 代码编辑可视化 Diff 与检查点 (`/undo`)**：每次 `write_file` 前自动快照，聊天内展示 `+N / -M` 变更卡片、可展开 Diff、单文件撤回、本轮一键回退及 `/undo` 撤回上一轮修改与对话。
 - **内置开发浏览器轻量 DevTools**：`ComputerBrowser` 原生捕获 `Console` 日志/未捕获异常与 `fetch`/`XHR` 请求，底部抽屉支持「一键发给 AI 排查」。
 
-All notable changes to **Inkvoy** (Android Host-Direct Lite series, `v1.0.0` – `v1.2.9`) are documented below.
+All notable changes to **Inkvoy** (Android Host-Direct Lite series, `v1.0.0` – `v1.3.0`) are documented below.
 
 ---
 

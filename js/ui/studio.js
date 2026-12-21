@@ -580,8 +580,8 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
   setTimeout(() => { void window.inkvoyHubSync({ autoPopup: true }); }, 900);
   $('shell-dismiss').addEventListener('click', () => { document.body.classList.remove('sidebar-open'); syncNativeSurface(); });
     $('btn-drawer-import')?.addEventListener('click', () => {
-    if (window.NativeBridge) {
-      uiAction('import-chat');
+    if (globalThis.NativeBridge?.uiAction) {
+      uiAct('import-chat');
       return;
     }
     const inp = document.createElement('input');
