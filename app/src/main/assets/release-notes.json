@@ -1,20 +1,13 @@
 {
-  "appId": "inkvoy",
-  "name": "Inkvoy",
-  "version": "1.3.5",
-  "versionCode": 65,
-  "releasedAt": "2026-12-21",
-  "title": "公式渲染补全与长公式防裁切修复",
-  "notes": "全面强化移动端长任务托管与研发闭环：前台通知栏实时展示步数/工具进度并支持一键停止与完工提醒；加号菜单新增一键智能压缩上下文，模型页支持配置容灾备用模型自动切换；工作区新增陶瓷白轻量 Git 面板（状态/行级 Diff/暂存/AI 生成提交说明/推送拉取/切分支）。",
-  "changelog": [
-    "通知栏实时进度与待确认提醒：BridgeService 实时推送当前步数、执行工具与耗时，附带「停止任务」快捷按钮；任务完成、失败或等待用户补充时自动弹出系统提醒",
-    "一键智能压缩与多模型容灾：加号菜单新增「一键智能压缩」按钮；模型与接口页新增「容灾备用模型」配置，主接口限流 (429) 或超时重试失败后自动无感切至备用模型",
-    "工作区内置轻量 Git 面板：新增 Git 子视图，支持可视化查看改动、展开语法高亮 Diff、单文件/一键暂存、AI 自动生成提交说明、Commit / Pull / Push、分支切换及一键 git init"
-  ],
-  "date": "2026-12-21",
+  "version": "1.3.6",
+  "versionCode": 66,
+  "title": "Inkvoy v1.3.6 — 多角色模型路由、独立视觉子代理、全局悬浮窗、V8 原生插件、无头虚拟屏与跨平台桌面宿主",
   "highlights": [
-    "补全 LaTeX \\boxed / \\fbox 结论框渲染与 \\bigl / \\bigr / \\Bigl / \\Bigr / \\biggl / \\biggr / \\middle 等括号尺寸修饰符，不再漏出原始命令文本",
-    "补全 \\overset / \\underset / \\xrightarrow / \\xleftarrow / \\substack / \\textcolor / \\cancel / \\phantom 等高频数学命令",
-    "修复块级长公式居中时左侧被裁切无法横滑的问题，改为安全居中 + 完整横向滚动"
+    "多角色模型路由（快速/压缩模型、视觉/控屏模型、容灾备用模型）与多 API Key 轮询池（429 自动 60s 冷却）",
+    "独立上下文视觉控屏子代理 (ui_subagent)，截屏与循环决策不污染主对话 Token",
+    "全局可拖动陶瓷白悬浮 HUD 与系统默认语音助手入口 (ACTION_ASSIST)，支持看屏指令、返回与急停",
+    "零依赖原生 V8 JS 插件与生命周期钩子引擎（tools + beforeTool/afterTool），设置页内置示例与管理面板",
+    "轻量自动化规则引擎（手动 / 定时周期 / 系统通知关键词触发 Agent 执行）",
+    "Shizuku 无头虚拟屏 (virtual_display) 与零依赖跨平台桌面宿主 (desktop/server.mjs)"
   ]
 }

@@ -12,6 +12,8 @@ import { createProviders } from './providers.js';
 import {createCoordinator} from './coordination.js';
 import {createAgentTools,createWebSearch} from './agent-tools.js';
 import {createMemory} from './memory.js';
+import {createPluginRuntime} from './plugin-runtime.js';
+import {createAutomationEngine} from './automations.js';
 globalThis.Buffer = MobileBuffer;
 let sequence = 0;
 const statePending = new Map();
@@ -74,12 +76,60 @@ const interactions=createAgentTools({search:createWebSearch({request:requestWeb,
 const extensions=createExtensions({native:workspace,onChange:value=>window.StudioUI?.extensionState?.(value)});
 const memory=createMemory({onChange:value=>window.StudioUI?.memoryState?.(value)});
 const coordinator=createCoordinator({providers,requestWeb,cancelWeb:id=>engine.cancel(id,false),native:workspace,interactions,tools:LOCAL_TOOLS,onUpdate:(event,persist)=>client.coordinationState(event,persist)});
+const pluginRuntime=createPluginRuntime();
+async function runUiSubagent(id,args,context){
+  const goal=String(args?.goal||'').trim();
+  if(!goal)throw new Error('请提供 ui_subagent 的任务目标 goal');
+  const project=context?.session?.project||'default';
+  const maxSteps=Math.max(2,Math.min(16,Number(args?.max_steps)||10));
+  const useVd=Boolean(args?.use_virtual_display);
+  const subTools=LOCAL_TOOLS.filter(t=>['app_control','virtual_display','device_notifications','ask_user'].includes(t.function?.name));
+  const messages=[
+    {role:'system',content:'你是 Inkvoy 的独立视觉控屏子代理（Phone-Use Sub-Agent）。请使用 app_control(som_screenshot + mark) 或 virtual_display 完成用户目标，遇验证码调用 device_notifications(latest_otp)，遇高危拦截先用 ask_user 确认。完成后直接用简洁中文总结操作结果，不要输出多余废话。'},
+    {role:'user',content:`任务目标：${goal}${args?.package?`\n目标应用包名：${args.package}`:''}${useVd?'\n优先使用 virtual_display 虚拟副屏后台操作，结束后销毁副屏。':''}`}
+  ];
+  const visionProfile=providers.profileForRole?.('vision')||providers.current();
+  let stepsUsed=0,finalText='';
+  for(let step=1;step<=maxSteps;step++){
+    stepsUsed=step;
+    const reqId=`${id}-sub-${step}`;
+    const body={model:visionProfile?.model||'deepseek-web',messages,tools:subTools,stream:true};
+    const resp=visionProfile
+      ? await providers.request(reqId,body,()=>{},visionProfile)
+      : await requestWeb(reqId,{...body,conversation_id:`studio-uisub-${id}`,stream:false,web_search:false,reasoning_effort:'off',bridge_output_mode:'stable'},()=>{});
+    const msg=resp?.choices?.[0]?.message;
+    if(!msg)break;
+    messages.push({role:'assistant',content:msg.content||'',...(msg.tool_calls?.length?{tool_calls:msg.tool_calls}:{})});
+    if(!msg.tool_calls?.length){finalText=String(msg.content||'').trim();break;}
+    for(const call of msg.tool_calls){
+      const tName=call.function?.name||'';
+      let tArgs={};try{tArgs=JSON.parse(call.function?.arguments||'{}');}catch{}
+      let tRes;
+      try{
+        if(tName==='ask_user')tRes=await interactions.run(`${reqId}-${call.id}`,tName,tArgs,context);
+        else tRes=await workspace('tool.execute',{id:`${reqId}-${call.id}`,project,name:tName,args:tArgs});
+      }catch(err){tRes={ok:false,error:err?.message||String(err)};}
+      messages.push({role:'tool',tool_call_id:call.id,content:JSON.stringify(tRes).slice(0,12000)});
+      if(tRes?.attachment?.dataUrl){
+        messages.push({role:'user',content:[{type:'text',text:`[子代理第 ${step} 步画面截屏]`},{type:'image_url',image_url:{url:tRes.attachment.dataUrl}}]});
+      }
+    }
+  }
+  return {ok:true,stepsUsed,package:args?.package||'',summary:finalText||`视觉子代理已完成 ${stepsUsed} 步操作`};
+}
 const extraSystemTools={
-  supports:name=>name==='shizuku_shell'||name==='lsposed_status'||name==='lsp_status',
-  async run(_id,name,args){
-    if(name==='shizuku_shell')return workspace('shizuku.exec',{command:args.command});
-    if(name==='lsposed_status'||name==='lsp_status')return workspace('lsposed.status',{});
-    throw new Error('未知系统工具');
+  supports:name=>name==='shizuku_shell'||name==='lsposed_status'||name==='lsp_status'||name==='ui_subagent'||pluginRuntime.hasTool(name),
+  async run(id,name,args,context){
+    const hookCtx=await pluginRuntime.runHook('beforeTool',{id,name,args});
+    const finalArgs=hookCtx?.args||args;
+    let res;
+    if(name==='shizuku_shell')res=await workspace('shizuku.exec',{command:finalArgs.command});
+    else if(name==='lsposed_status'||name==='lsp_status')res=await workspace('lsposed.status',{});
+    else if(name==='ui_subagent')res=await runUiSubagent(id,finalArgs,context);
+    else if(pluginRuntime.hasTool(name))res=await pluginRuntime.runTool(name,finalArgs,{session:context?.session,native:workspace});
+    else throw new Error('未知系统工具');
+    const after=await pluginRuntime.runHook('afterTool',{id,name,args:finalArgs,result:res});
+    return after?.result!==undefined?after.result:res;
   },
   cancel:()=>false
 };
@@ -88,7 +138,7 @@ const renderClient=frameQueue(state=>window.StudioUI?.render(state));
 const client = createClient({
   modelInfo:()=>providers.current()?{name:providers.current().name,model:providers.current().model,source:'api',provider:{...providers.current()}}:{name:'DeepSeek',model:'deepseek-web',source:'web'},
   initialState:clientState, native:workspace,agentTools,coordinationInfo:work=>coordinator.catalog(work),
-  toolCatalog:async context=>[...LOCAL_TOOLS,...await extensions.listTools(context)],extensionInstructions:()=>extensions.skillHints(),activeSkills:()=>extensions.activeSkills(),ensureExtensions:()=>extensions.ensureLoaded(),memoryPrompt:()=>memory.promptBlock(),enableSkillPlugin:id=>extensions.pluginToggle(id,true),
+  toolCatalog:async context=>[...LOCAL_TOOLS,...pluginRuntime.getToolSchemas(),...await extensions.listTools(context)],extensionInstructions:()=>extensions.skillHints(),activeSkills:()=>extensions.activeSkills(),ensureExtensions:()=>extensions.ensureLoaded(),memoryPrompt:()=>memory.promptBlock(),enableSkillPlugin:id=>extensions.pluginToggle(id,true),
   request:(id,body,onProgress,connection)=>connection?.source==='api'?providers.request(id,body,onProgress,connection.provider):requestWeb(id,body,onProgress),
   generateTitle:async(messages)=>{const raw=await providers.quickComplete(messages);if(raw)return raw;try{const r=await requestWeb('title-'+Date.now(),{model:'deepseek-web',conversation_id:'studio-title-'+Date.now(),messages,stream:false,web_search:false,reasoning_effort:'off',bridge_output_mode:'stable'},()=>{});return String(r?.choices?.[0]?.message?.content||'').trim();}catch{return null;}},
   cancel:id=>{if(!providers.cancel(id))engine.cancel(id,false);},serialize:encodeState,saveState:raw=>saveLocal('client', raw),
@@ -163,7 +213,20 @@ globalThis.AndroidEngine = {
   timer: fireTimer,
   stateSaved(id, ok) { const target = statePending.get(id); if (!target) return; clearTimeout(target.timer); statePending.delete(id); target.resolve(ok === true); },
   workspaceRpc(id, response) { const target=workspacePending.get(id);if(!target)return;clearTimeout(target.timer);workspacePending.delete(id);if(response.ok)target.resolve(response.value);else target.reject(new Error(response.error?.message||'本机操作失败')); },
-  nativeEvent:event=>{client.output(event);extensions.event(event);window.StudioUI?.nativeEvent(event);},
+  nativeEvent:event=>{
+    if(event?.type==='assist-screen'){
+      window.BridgeDashboard?.navigate('chat');
+      const inp=document.getElementById('chat-input');
+      if(inp){
+        const pkg=event?.value?.pkg||'';
+        inp.value=pkg?`请看当前屏幕（${pkg}）并帮我：`:'请使用视觉控屏观察当前屏幕并帮我：';
+        inp.dispatchEvent(new Event('input',{bubbles:true}));
+        inp.focus();
+      }
+      return;
+    }
+    client.output(event);extensions.event(event);window.StudioUI?.nativeEvent(event);
+  },
   providerEvent:(id,value)=>providers.event(id,value),
   rpc(id, response) {
     const target = pending.get(id); if (!target) return;
@@ -173,7 +236,15 @@ globalThis.AndroidEngine = {
   },
 };
 try {
-  initStudio({client,native:workspace,providers,agentTools,extensions,memory});
+  const automations=createAutomationEngine({
+    pollNotifications:()=>workspace('notification.list',{limit:8}),
+    onTrigger:async(rule,evt)=>{
+      const extra=evt?.notification?`\n[触发通知] ${evt.notification.appName||evt.notification.package}: ${evt.notification.title||''} ${evt.notification.text||''}`:'';
+      await client.send(`[自动化规则 · ${rule.name}]\n${rule.prompt}${extra}`);
+    }
+  });
+  automations.start();
+  initStudio({client,native:workspace,providers,agentTools,extensions,memory,pluginRuntime,automations});
   installViewport();
   BridgeDashboard.navigate('chat');
   NativeBridge.ready();

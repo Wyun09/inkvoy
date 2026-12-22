@@ -1,3 +1,12 @@
+## v1.3.6 (versionCode 66)
+- **多角色模型路由与 Key 池轮询**：新增快速/压缩模型、视觉/控屏模型与容灾备用模型路由；API Key 支持英文逗号分隔多 Key 轮询与 429 自动冷却。
+- **独立视觉控屏子代理 (`ui_subagent`)**：Phone-Use 多步截屏与操作在隔离上下文中执行，不再膨胀主会话上下文。
+- **全局悬浮 HUD 与默认助手入口 (`ACTION_ASSIST`)**：可拖动陶瓷白状态胶囊，支持实时动作提示、一键「看屏指令」「返回」「急停」与系统长按唤起。
+- **零依赖原生 V8 JS 插件与钩子运行时 (`js/plugin-runtime.js`)**：单文件 `.js` 导出 `tools` 与 `beforeTool`/`afterTool` 钩子，直接在 WebView V8 运行。
+- **轻量自动化规则 (`js/automations.js`)**：支持手动、定时周期与系统通知关键词自动触发 Agent 执行。
+- **Shizuku 无头虚拟屏 (`VirtualDisplayController` / `virtual_display`)**：后台副屏启动应用、`screencap -d <id>` 截屏与 `input -d <id>` 注入，不抢占主屏。
+- **跨平台桌面宿主 (`desktop/server.mjs`)**：零第三方依赖 Node.js 桌面服务，直接复用 Inkvoy UI 并桥接本地文件、Shell 与 Git。
+
 # Changelog
 
 ## v1.3.5 (2026-12-21 · versionCode 65)

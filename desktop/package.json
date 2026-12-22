@@ -1,0 +1,13 @@
+{
+  "name": "inkvoy-desktop-host",
+  "version": "1.3.6",
+  "private": true,
+  "type": "module",
+  "description": "Zero-dependency cross-platform desktop host for Inkvoy (Windows / macOS / Linux)",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

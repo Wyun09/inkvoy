@@ -42,7 +42,9 @@ export function createSettingsView(container, {
   openContext,
   getCreatorMode = () => false,
   setCreatorMode = () => {},
-  memory = null
+  memory = null,
+  pluginRuntime = null,
+  automations = null
 }) {
   const toast = (...args) => showToast?.(...args);
   let activeView = 'home';
@@ -93,7 +95,7 @@ export function createSettingsView(container, {
     const body = q('.s-body');
     if (body) body.scrollTop = 0;
     if (target === 'models') void refreshAccounts();
-    if (target === 'extensions') { syncCreatorMode(); void refreshExtensions(); void refreshAppControlStatusOnly(); }
+    if (target === 'extensions') { syncCreatorMode(); void refreshExtensions(); void refreshAppControlStatusOnly(); renderJsPlugins(); renderAutomations(); }
     if (target === 'system') void refreshAppControlStatusOnly();
     if (target === 'appcontrol') { syncAutoPip(); void refreshAppControl(); }
     if (target === 'search') renderSearchConfig();
@@ -193,14 +195,18 @@ export function createSettingsView(container, {
     if (homeBadge) homeBadge.textContent = cur ? 'API' : '网页';
     if (homeProvVal) homeProvVal.textContent = snap.profiles?.length ? `${snap.profiles.length} 个接口` : '默认';
 
-    const fbSel = q('#s-fallback-select');
-    if (fbSel) {
-      const curFb = providers.getFallbackId?.() || '';
-      const profs = Array.isArray(snap.profiles) ? snap.profiles : [];
-      fbSel.innerHTML = `<option value="">关闭</option>` + profs.map(p =>
-        `<option value="${esc(p.id)}"${p.id === curFb ? ' selected' : ''}>${esc(p.name || p.model)}</option>`
+    const profs = Array.isArray(snap.profiles) ? snap.profiles : [];
+    const bindRoleSelect = (selId, role, emptyLabel) => {
+      const el = q(selId);
+      if (!el) return;
+      const curVal = providers.getRoleId?.(role) || '';
+      el.innerHTML = `<option value="">${emptyLabel}</option>` + profs.map(p =>
+        `<option value="${esc(p.id)}"${p.id === curVal ? ' selected' : ''}>${esc(p.name || p.model)}</option>`
       ).join('');
-    }
+    };
+    bindRoleSelect('#s-fast-select', 'fast', '跟随当前');
+    bindRoleSelect('#s-vision-select', 'vision', '跟随当前');
+    bindRoleSelect('#s-fallback-select', 'fallback', '关闭');
     const group = q('#s-providers-group');
     const list = q('#s-providers-list');
     if (!group || !list) return;
@@ -775,6 +781,16 @@ export function createSettingsView(container, {
   // Event bindings
   q('#s-ds-login').addEventListener('click', () => openSurface('browser'));
   q('#s-ds-check').addEventListener('click', () => { uiAction('inspect'); showToast('正在检测 DeepSeek 登录状态…'); });
+  q('#s-fast-select')?.addEventListener('change', (e) => {
+    const val = e.target.value || '';
+    providers.setRoleId?.('fast', val);
+    toast(val ? '已设置快速/压缩模型' : '快速模型已恢复跟随当前');
+  });
+  q('#s-vision-select')?.addEventListener('change', (e) => {
+    const val = e.target.value || '';
+    providers.setRoleId?.('vision', val);
+    toast(val ? '已设置视觉/控屏模型' : '视觉模型已恢复跟随当前');
+  });
   q('#s-fallback-select')?.addEventListener('change', (e) => {
     const val = e.target.value || '';
     providers.setFallbackId?.(val);
@@ -1409,8 +1425,179 @@ export function createSettingsView(container, {
       toast(err?.message || '测试失败');
     }
   });
+
+  function renderJsPlugins() {
+    const listEl = q('#s-jsplug-list');
+    const cntEl = q('#s-jsplug-count');
+    if (!listEl) return;
+    const items = pluginRuntime?.list?.() || [];
+    if (cntEl) cntEl.textContent = `${items.length} 个`;
+    if (!items.length) {
+      listEl.innerHTML = '<div class="s-empty">暂无原生 JS 插件，点击右上角「示例」或「新建」即可零依赖运行</div>';
+      return;
+    }
+    listEl.innerHTML = items.map((p) => {
+      const meta = [
+        `v${p.version || '1.0.0'}`,
+        `${p.toolCount || 0} 个工具`,
+        p.hookNames?.length ? `钩子: ${p.hookNames.join(', ')}` : '',
+        p.lastError ? `错误: ${p.lastError}` : ''
+      ].filter(Boolean).join(' · ');
+      return `
+        <div class="s-row">
+          <div class="s-row-info">
+            <div class="s-row-title">${esc(p.name)}</div>
+            <div class="s-row-sub">${esc(meta || p.description || '原生 V8 JS 插件')}</div>
+          </div>
+          <div class="s-row-actions">
+            <button type="button" class="micro-switch ${p.enabled ? 'on' : ''}" data-jsplug-tog="${esc(p.id)}" role="switch" aria-checked="${p.enabled ? 'true' : 'false'}"></button>
+            <button type="button" class="s-pill danger" data-jsplug-del="${esc(p.id)}">删除</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+    listEl.querySelectorAll('[data-jsplug-tog]').forEach((btn) => btn.addEventListener('click', () => {
+      const next = !btn.classList.contains('on');
+      pluginRuntime?.toggle?.(btn.dataset.jsplugTog, next);
+      renderJsPlugins();
+      toast(next ? '已启用 JS 插件' : '已停用 JS 插件');
+    }));
+    listEl.querySelectorAll('[data-jsplug-del]').forEach((btn) => btn.addEventListener('click', () => {
+      pluginRuntime?.remove?.(btn.dataset.jsplugDel);
+      renderJsPlugins();
+      toast('已删除 JS 插件');
+    }));
+  }
+
+  q('#s-jsplug-add-toggle')?.addEventListener('click', () => {
+    const box = q('#s-jsplug-add-box');
+    if (box) box.hidden = !box.hidden;
+  });
+  q('#s-jsplug-cancel')?.addEventListener('click', () => {
+    const box = q('#s-jsplug-add-box');
+    if (box) box.hidden = true;
+  });
+  q('#s-jsplug-sample')?.addEventListener('click', () => {
+    const box = q('#s-jsplug-add-box');
+    if (box) box.hidden = false;
+    const nameEl = q('#s-jsplug-name');
+    const codeEl = q('#s-jsplug-code');
+    if (nameEl) nameEl.value = '时间戳与文本统计';
+    if (codeEl) codeEl.value = pluginRuntime?.SAMPLE_PLUGIN_CODE || '';
+    toast('已填入示例插件代码');
+  });
+  q('#s-jsplug-save')?.addEventListener('click', () => {
+    if (!pluginRuntime) { toast('插件引擎未初始化'); return; }
+    const name = q('#s-jsplug-name')?.value?.trim() || '';
+    const code = q('#s-jsplug-code')?.value || '';
+    try {
+      pluginRuntime.save({ name, code, enabled: true });
+      if (q('#s-jsplug-name')) q('#s-jsplug-name').value = '';
+      if (q('#s-jsplug-code')) q('#s-jsplug-code').value = '';
+      if (q('#s-jsplug-add-box')) q('#s-jsplug-add-box').hidden = true;
+      renderJsPlugins();
+      toast('JS 插件已保存并生效');
+    } catch (err) {
+      toast(err?.message || '插件编译失败');
+    }
+  });
+
+  function syncAutoTriggerFields() {
+    const t = q('#s-auto-trigger')?.value || 'manual';
+    const intRow = q('#s-auto-interval-row');
+    const notifRow = q('#s-auto-notif-row');
+    if (intRow) intRow.hidden = t !== 'interval';
+    if (notifRow) notifRow.hidden = t !== 'notification';
+  }
+  q('#s-auto-trigger')?.addEventListener('change', syncAutoTriggerFields);
+  q('#s-auto-add-toggle')?.addEventListener('click', () => {
+    const box = q('#s-auto-add-box');
+    if (box) { box.hidden = !box.hidden; syncAutoTriggerFields(); }
+  });
+  q('#s-auto-cancel')?.addEventListener('click', () => {
+    const box = q('#s-auto-add-box');
+    if (box) box.hidden = true;
+  });
+
+  function renderAutomations() {
+    const listEl = q('#s-auto-list');
+    const cntEl = q('#s-auto-count');
+    if (!listEl) return;
+    const rules = automations?.list?.() || [];
+    if (cntEl) cntEl.textContent = `${rules.length} 条`;
+    if (!rules.length) {
+      listEl.innerHTML = '<div class="s-empty">暂无自动化规则，支持手动、定时周期或通知关键词触发 Agent 执行</div>';
+      return;
+    }
+    listEl.innerHTML = rules.map((r) => {
+      const triggerDesc = r.triggerType === 'interval'
+        ? `每 ${r.intervalMinutes} 分钟`
+        : (r.triggerType === 'notification'
+          ? `通知触发${r.notifKeyword ? ' · ' + r.notifKeyword : ''}${r.notifPackage ? ' (' + r.notifPackage + ')' : ''}`
+          : '手动触发');
+      const status = r.lastStatus ? ` · ${r.lastStatus}` : '';
+      return `
+        <div class="s-row">
+          <div class="s-row-info">
+            <div class="s-row-title">${esc(r.name)}</div>
+            <div class="s-row-sub">${esc(triggerDesc + status)}</div>
+          </div>
+          <div class="s-row-actions">
+            <button type="button" class="s-pill" data-auto-run="${esc(r.id)}">执行</button>
+            <button type="button" class="micro-switch ${r.enabled ? 'on' : ''}" data-auto-tog="${esc(r.id)}" role="switch" aria-checked="${r.enabled ? 'true' : 'false'}"></button>
+            <button type="button" class="s-pill danger" data-auto-del="${esc(r.id)}">删除</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+    listEl.querySelectorAll('[data-auto-run]').forEach((btn) => btn.addEventListener('click', async () => {
+      try {
+        toast('正在触发自动化规则…');
+        await automations?.runNow?.(btn.dataset.autoRun, { trigger: 'manual' });
+        renderAutomations();
+      } catch (err) {
+        toast(err?.message || '触发失败');
+      }
+    }));
+    listEl.querySelectorAll('[data-auto-tog]').forEach((btn) => btn.addEventListener('click', () => {
+      const next = !btn.classList.contains('on');
+      automations?.toggle?.(btn.dataset.autoTog, next);
+      renderAutomations();
+      toast(next ? '已启用自动化规则' : '已暂停自动化规则');
+    }));
+    listEl.querySelectorAll('[data-auto-del]').forEach((btn) => btn.addEventListener('click', () => {
+      automations?.remove?.(btn.dataset.autoDel);
+      renderAutomations();
+      toast('已删除自动化规则');
+    }));
+  }
+
+  q('#s-auto-save')?.addEventListener('click', () => {
+    if (!automations) { toast('自动化引擎未初始化'); return; }
+    try {
+      automations.save({
+        name: q('#s-auto-name')?.value || '',
+        triggerType: q('#s-auto-trigger')?.value || 'manual',
+        intervalMinutes: Number(q('#s-auto-interval')?.value) || 60,
+        notifPackage: q('#s-auto-pkg')?.value || '',
+        notifKeyword: q('#s-auto-kw')?.value || '',
+        prompt: q('#s-auto-prompt')?.value || '',
+        enabled: true,
+      });
+      if (q('#s-auto-name')) q('#s-auto-name').value = '';
+      if (q('#s-auto-prompt')) q('#s-auto-prompt').value = '';
+      if (q('#s-auto-add-box')) q('#s-auto-add-box').hidden = true;
+      renderAutomations();
+      toast('自动化规则已保存');
+    } catch (err) {
+      toast(err?.message || '保存规则失败');
+    }
+  });
+
   void refreshProxyConfig();
   renderHubView(getCachedHubData());
+  renderJsPlugins();
+  renderAutomations();
 
   return {
     refreshAll() {
@@ -1422,7 +1609,7 @@ export function createSettingsView(container, {
       renderSearchConfig();
       renderMemory();
       syncAutoPip();
-      if (activeView === 'extensions') { void refreshExtensions(); void refreshAppControlStatusOnly(); }
+      if (activeView === 'extensions') { void refreshExtensions(); void refreshAppControlStatusOnly(); renderJsPlugins(); renderAutomations(); }
       if (activeView === 'lsp') void refreshLsp();
       if (activeView === 'shizuku') void refreshShizuku();
       if (activeView === 'system') void refreshAppControlStatusOnly();

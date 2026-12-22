@@ -174,6 +174,7 @@ public final class StudioRuntime {
             case "view_image":{JSONObject attachment=media.attach(files.resolve(project,args.getString("path")),project,args.getString("path"));if(!attachment.optBoolean("image"))throw new IOException("文件不是可解码的图片");result=new JSONObject().put("ok",true).put("attachment",attachment).put("notice","图片像素将在下一次模型请求中作为图像消息提供");break;}
             case "app_control":{result=attachAppCapture(project,AppControlService.tool(context,id,args));break;}
             case "device_notifications":{result=NotificationBridgeService.tool(context,args);break;}
+            case "virtual_display":{result=attachAppCapture(project,VirtualDisplayController.tool(context,args));break;}
             case "browser":if(browserTool==null)throw new IOException("AI 浏览器尚未就绪");result=browserTool.run(id,args);break;
             default:throw new IOException("Unknown built-in tool");
         }if(!result.has("ok"))result.put("ok",true);}catch(Exception e){result=new JSONObject().put("ok",false).put("error",e.getMessage()==null?"工具执行已中断":e.getMessage());}

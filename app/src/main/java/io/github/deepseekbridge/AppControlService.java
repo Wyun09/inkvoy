@@ -34,6 +34,7 @@ public class AppControlService extends AccessibilityService {
     private int observedWindow,observedWidth,observedHeight,scrollEpoch,observedEpoch;
     private long observedAt;
     private View stop;
+    private android.widget.TextView overlayStatus;
     private static final class Target{String path,pkg,viewId,cls,text,description;boolean editable;int window;}
     @Override protected void onServiceConnected(){instance=this;armed=false;generation++;}
     @Override public void onAccessibilityEvent(AccessibilityEvent e){int t=e.getEventType();if(t==AccessibilityEvent.TYPE_VIEW_SCROLLED||t==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED||t==AccessibilityEvent.TYPE_WINDOWS_CHANGED)scrollEpoch++;}
@@ -71,21 +72,49 @@ public class AppControlService extends AccessibilityService {
         CompletableFuture<JSONObject> future=new CompletableFuture<>();s.main.post(()->{if(future.isDone())return;try{s.perform(id,a,value->{if(!future.complete(value)){String capture=value.optString("captureFile");if(!capture.isEmpty())new File(capture).delete();}});}catch(Exception e){future.completeExceptionally(e);}});
         try{return future.get(8,TimeUnit.SECONDS);}catch(TimeoutException e){future.cancel(false);cancel(id);throw new IOException("App 操控结果未确认；请重新观察，不要重复操作");}catch(ExecutionException e){throw new IOException(e.getCause().getMessage());}
     }
-    void pause(){armed=false;generation++;operationId="";observation="";references.clear();somMarks.clear();if(stop!=null){try{((WindowManager)getSystemService(WINDOW_SERVICE)).removeView(stop);}catch(Exception ignored){}stop=null;}}
+    void pause(){armed=false;generation++;operationId="";observation="";references.clear();somMarks.clear();if(stop!=null){try{((WindowManager)getSystemService(WINDOW_SERVICE)).removeView(stop);}catch(Exception ignored){}stop=null;overlayStatus=null;}}
+    private void setOverlayText(String statusText){
+        if(overlayStatus!=null){main.post(()->{if(overlayStatus!=null)overlayStatus.setText(statusText);});}
+    }
     private void showStop(){
         if(stop!=null)return;
+        final WindowManager wm=(WindowManager)getSystemService(WINDOW_SERVICE);
         android.widget.LinearLayout bar=new android.widget.LinearLayout(this);
         bar.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
         android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
-        bg.setColor(0xEE181A20);bg.setCornerRadius(48f);
-        bar.setBackground(bg);bar.setPadding(16,8,16,8);
-        Button retBtn=new Button(this);retBtn.setText("返回 Inkvoy");retBtn.setTextSize(11.5f);retBtn.setTextColor(0xFF93C5FD);retBtn.setBackgroundColor(Color.TRANSPARENT);retBtn.setPadding(12,4,12,4);retBtn.setMinHeight(0);retBtn.setMinimumHeight(0);
+        bg.setColor(0xF8FFFFFF);bg.setCornerRadius(56f);
+        bar.setBackground(bg);bar.setElevation(14f);bar.setPadding(20,10,16,10);
+
+        android.widget.TextView statusTv=new android.widget.TextView(this);
+        statusTv.setText("Inkvoy 就绪");
+        statusTv.setTextSize(11.5f);
+        statusTv.setTextColor(0xFF111827);
+        statusTv.setTypeface(Typeface.DEFAULT_BOLD);
+        statusTv.setPadding(6,0,14,0);
+        overlayStatus=statusTv;
+
+        Button askBtn=new Button(this);askBtn.setText("看屏指令");askBtn.setTextSize(11f);askBtn.setTextColor(0xFF2563EB);askBtn.setBackgroundColor(Color.TRANSPARENT);askBtn.setPadding(10,4,10,4);askBtn.setMinHeight(0);askBtn.setMinimumHeight(0);askBtn.setMinWidth(0);askBtn.setMinimumWidth(0);
+        askBtn.setOnClickListener(v->{try{Intent i=getPackageManager().getLaunchIntentForPackage(getPackageName());if(i!=null){i.putExtra("inkvoy_assist_screen",true);i.putExtra("inkvoy_assist_pkg",observedPackage);startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));}}catch(Exception ignored){}});
+
+        Button retBtn=new Button(this);retBtn.setText("返回");retBtn.setTextSize(11f);retBtn.setTextColor(0xFF374151);retBtn.setBackgroundColor(Color.TRANSPARENT);retBtn.setPadding(10,4,10,4);retBtn.setMinHeight(0);retBtn.setMinimumHeight(0);retBtn.setMinWidth(0);retBtn.setMinimumWidth(0);
         retBtn.setOnClickListener(v->{try{Intent i=getPackageManager().getLaunchIntentForPackage(getPackageName());if(i!=null)startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));}catch(Exception ignored){}});
-        Button pauseBtn=new Button(this);pauseBtn.setText("暂停操控");pauseBtn.setTextSize(11.5f);pauseBtn.setTextColor(Color.WHITE);pauseBtn.setBackgroundColor(Color.TRANSPARENT);pauseBtn.setPadding(12,4,12,4);pauseBtn.setMinHeight(0);pauseBtn.setMinimumHeight(0);
+
+        Button pauseBtn=new Button(this);pauseBtn.setText("急停");pauseBtn.setTextSize(11f);pauseBtn.setTextColor(0xFFDC2626);pauseBtn.setBackgroundColor(Color.TRANSPARENT);pauseBtn.setPadding(10,4,10,4);pauseBtn.setMinHeight(0);pauseBtn.setMinimumHeight(0);pauseBtn.setMinWidth(0);pauseBtn.setMinimumWidth(0);
         pauseBtn.setContentDescription("暂停 Inkvoy 的 App 操控");pauseBtn.setOnClickListener(v->pause());
-        bar.addView(retBtn);bar.addView(pauseBtn);stop=bar;
-        WindowManager.LayoutParams p=new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT,WindowManager.LayoutParams.WRAP_CONTENT,WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);
-        p.gravity=Gravity.TOP|Gravity.END;p.x=18;p.y=72;((WindowManager)getSystemService(WINDOW_SERVICE)).addView(stop,p);
+
+        bar.addView(statusTv);bar.addView(askBtn);bar.addView(retBtn);bar.addView(pauseBtn);stop=bar;
+        final WindowManager.LayoutParams p=new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT,WindowManager.LayoutParams.WRAP_CONTENT,WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);
+        p.gravity=Gravity.TOP|Gravity.START;p.x=24;p.y=96;
+        final float[] drag=new float[4];
+        statusTv.setOnTouchListener((v,ev)->{
+            switch(ev.getAction()){
+                case MotionEvent.ACTION_DOWN:drag[0]=p.x;drag[1]=p.y;drag[2]=ev.getRawX();drag[3]=ev.getRawY();return true;
+                case MotionEvent.ACTION_MOVE:p.x=(int)(drag[0]+(ev.getRawX()-drag[2]));p.y=(int)(drag[1]+(ev.getRawY()-drag[3]));try{wm.updateViewLayout(stop,p);}catch(Exception ignored){}return true;
+                default:return false;
+            }
+        });
+        wm.addView(stop,p);
     }
     private void guard()throws IOException{if(!armed)throw new IOException("App 操控已暂停，请用户在 Inkvoy 中恢复");}
     private AccessibilityNodeInfo foreground()throws IOException{
@@ -217,7 +246,8 @@ public class AppControlService extends AccessibilityService {
     }
     void perform(String id,JSONObject a,Result reply)throws Exception{
         guard();if(cancelled.contains(id))throw new IOException("此 App 操作已取消，未执行");if(!operationId.isEmpty())throw new IOException("另一个 App 操作尚未结束");final int ticket=generation;final String action=a.getString("action");operationId=id;
-        Result finish=value->{if(operationId.equals(id))operationId="";reply.done(value);};
+        setOverlayText("执行: "+action);
+        Result finish=value->{if(operationId.equals(id))operationId="";setOverlayText("Inkvoy 就绪");reply.done(value);};
         try{
             if(action.equals("launch")){String pkg=a.getString("package");if(protectedPackage(this,pkg)||!allowed(this).contains(pkg))throw new IOException("此 App 不在用户选择范围内");Intent intent=getPackageManager().getLaunchIntentForPackage(pkg);if(intent==null)throw new IOException("App 不可启动");startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));after(ticket,action,true,finish,350);return;}
             if(action.equals("observe")){finish.done(observe());return;}

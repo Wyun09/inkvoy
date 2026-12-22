@@ -135,7 +135,28 @@ export function buildSettingsShellHtml({ presets, builtinSkills, toastStyles, pr
             <div id="s-providers-list"></div>
           </div>
 
+          <div class="s-sec-title">多角色模型路由</div>
           <div class="s-group" id="s-fallback-group">
+            <div class="s-row">
+              <span class="s-row-ic">${svgIcon('spark', 'ic sm')}</span>
+              <div class="s-row-info">
+                <div class="s-row-title">快速/压缩模型</div>
+                <div class="s-row-sub">上下文压缩、标题摘要与轻量后台任务优先使用</div>
+              </div>
+              <select id="s-fast-select" class="s-select-compact" aria-label="快速/压缩模型">
+                <option value="">跟随当前</option>
+              </select>
+            </div>
+            <div class="s-row">
+              <span class="s-row-ic">${svgIcon('eye', 'ic sm')}</span>
+              <div class="s-row-info">
+                <div class="s-row-title">视觉/控屏模型</div>
+                <div class="s-row-sub">Phone-Use 识图与独立视觉子代理 (ui_subagent) 优先使用</div>
+              </div>
+              <select id="s-vision-select" class="s-select-compact" aria-label="视觉/控屏模型">
+                <option value="">跟随当前</option>
+              </select>
+            </div>
             <div class="s-row">
               <span class="s-row-ic">${svgIcon('shield', 'ic sm')}</span>
               <div class="s-row-info">
@@ -163,7 +184,7 @@ export function buildSettingsShellHtml({ presets, builtinSkills, toastStyles, pr
             </div>
             <div class="s-field">
               <label for="s-api-key">API Key</label>
-              <input id="s-api-key" type="password" placeholder="sk-...（仅加密保存在本机）">
+              <input id="s-api-key" type="password" placeholder="sk-...（支持英文逗号分隔多 Key 轮询与 429 自动冷却）">
             </div>
             <div class="s-field">
               <label for="s-api-model">模型 ID</label>
@@ -393,6 +414,65 @@ export function buildSettingsShellHtml({ presets, builtinSkills, toastStyles, pr
               ${BUILTIN_SKILLS.map(sk => `<button type="button" class="s-chip" data-builtin-skill="${esc(sk.id)}">${esc(sk.label)}</button>`).join('')}
             </div>
           </div>
+
+          <div class="s-sec-head-row">
+            <span class="s-sec-title">原生 JS 插件包（V8 零依赖） · <span id="s-jsplug-count">0 个</span></span>
+            <div class="s-row-actions">
+              <button type="button" class="s-pill" id="s-jsplug-sample">示例</button>
+              <button type="button" class="s-pill primary" id="s-jsplug-add-toggle">新建</button>
+            </div>
+          </div>
+          <div class="s-group s-form-card" id="s-jsplug-add-box" hidden>
+            <div class="s-field">
+              <label for="s-jsplug-name">插件名称（支持导出 tools 与 beforeTool/afterTool 钩子）</label>
+              <input id="s-jsplug-name" placeholder="例如：时间戳与文本统计">
+              <textarea id="s-jsplug-code" class="s-textarea" rows="6" placeholder="exports.meta = { name: '...' };&#10;exports.tools = [ ... ];"></textarea>
+              <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px">
+                <button type="button" class="s-pill" id="s-jsplug-cancel">取消</button>
+                <button type="button" class="s-pill primary" id="s-jsplug-save">保存并启用</button>
+              </div>
+            </div>
+          </div>
+          <div class="s-group s-ext-cards" id="s-jsplug-list"></div>
+
+          <div class="s-sec-head-row">
+            <span class="s-sec-title">轻量自动化规则（定时 / 通知触发） · <span id="s-auto-count">0 条</span></span>
+            <button type="button" class="s-pill primary" id="s-auto-add-toggle">新建规则</button>
+          </div>
+          <div class="s-group s-form-card" id="s-auto-add-box" hidden>
+            <div class="s-field">
+              <label for="s-auto-name">规则名称</label>
+              <input id="s-auto-name" placeholder="例如：每小时巡检工作区 / 收到验证码自动整理">
+            </div>
+            <div class="s-field">
+              <label for="s-auto-trigger">触发方式</label>
+              <select id="s-auto-trigger" class="s-select-compact" style="width:100%">
+                <option value="manual">手动触发</option>
+                <option value="interval">定时周期（分钟）</option>
+                <option value="notification">系统通知关键字触发</option>
+              </select>
+            </div>
+            <div class="s-field" id="s-auto-interval-row" hidden>
+              <label for="s-auto-interval">执行间隔（分钟，1 - 1440）</label>
+              <input id="s-auto-interval" type="number" min="1" max="1440" value="60">
+            </div>
+            <div class="s-field" id="s-auto-notif-row" hidden>
+              <label for="s-auto-pkg">监听包名与关键词（留空则匹配全部通知）</label>
+              <div class="s-inline-input">
+                <input id="s-auto-pkg" placeholder="包名（可选，如 com.tencent.mm）">
+                <input id="s-auto-kw" placeholder="关键词（如 告警 / 验证码）">
+              </div>
+            </div>
+            <div class="s-field">
+              <label for="s-auto-prompt">触发后发送给 Agent 的指令</label>
+              <textarea id="s-auto-prompt" class="s-textarea" rows="3" placeholder="例如：读取最新通知并整理关键信息，必要时执行检查。"></textarea>
+              <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px">
+                <button type="button" class="s-pill" id="s-auto-cancel">取消</button>
+                <button type="button" class="s-pill primary" id="s-auto-save">保存规则</button>
+              </div>
+            </div>
+          </div>
+          <div class="s-group s-ext-cards" id="s-auto-list"></div>
         </div>
 
         <!-- LEVEL 2: SUB-PAGE 4B — App 操控（无障碍） -->

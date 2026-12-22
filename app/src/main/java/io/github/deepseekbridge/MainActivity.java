@@ -494,6 +494,24 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent == null) return;
+        boolean assist = Intent.ACTION_ASSIST.equals(intent.getAction()) || intent.getBooleanExtra("inkvoy_assist_screen", false);
+        if (assist && available()) {
+            try {
+                String pkg = intent.getStringExtra("inkvoy_assist_pkg");
+                JSONObject value = new JSONObject().put("pkg", pkg == null ? "" : pkg);
+                JSONObject event = new JSONObject().put("type", "assist-screen").put("value", value);
+                runOnUiThread(() -> {
+                    if (available()) service.runtime.engine.evaluateJavascript("AndroidEngine.nativeEvent(" + event + ")", null);
+                });
+            } catch (Exception ignored) {}
+        }
+    }
+
+    @Override
     protected void onUserLeaveHint() {
         super.onUserLeaveHint();
         if (Build.VERSION.SDK_INT >= 26 && getSharedPreferences("studio-display", MODE_PRIVATE).getBoolean("autoPip", false)) {

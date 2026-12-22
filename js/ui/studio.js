@@ -16,7 +16,7 @@ import { initOceanBackground } from './ocean-bg.js';
 import { syncHub, getActiveAnnouncement, dismissAnnouncement, getCachedHubData, getHubUrl, resolveHubAssetUrl } from '../hub.js';
 import { loadPrefs, savePrefs, getSlashCommands, inferToastTone } from '../preferences.js';
 
-export function initStudio({ client, native, providers, agentTools, extensions, memory }) {
+export function initStudio({ client, native, providers, agentTools, extensions, memory, pluginRuntime = null, automations = null }) {
   const root = document.getElementById('app');
   if (!root) return;
 
@@ -1100,7 +1100,9 @@ export function initStudio({ client, native, providers, agentTools, extensions, 
     openContext: openContextSheet,
     getCreatorMode,
     setCreatorMode,
-    memory
+    memory,
+    pluginRuntime,
+    automations
   });
 
   // Computer browser controls (via native 'browser.ui')

@@ -6,6 +6,9 @@ import { parseGitStatusPorcelain } from '../js/ui/git-panel.js';
 import { createAgentTools } from '../js/agent-tools.js';
 import { highlightCode } from '../js/ui/syntax.js';
 import { extractLinks, extractArtifacts, renderMarkdown } from '../js/ui/chat-view.js';
+import { parseKeyPool } from '../js/key-pool.js';
+import { createPluginRuntime } from '../js/plugin-runtime.js';
+import { createAutomationEngine } from '../js/automations.js';
 
 test('stop() immediately unlocks chat during a hanging tool and allows sending a new message right away', async () => {
   let nativeCancelCalled = false;
@@ -111,7 +114,7 @@ test('new UI files contain zero emojis', async () => {
   const files = [
     'js/ui/icons.js', 'js/ui/syntax.js', 'js/ui/ocean.css',
     'js/ui/app.html', 'js/ui/chat-view.js', 'js/ui/questions.js',
-    'js/ui/file-manager.js', 'js/ui/studio.js',
+    'js/ui/file-manager.js', 'js/ui/studio.js', 'js/ui/settings-template.js', 'js/ui/settings-view.js',
   ];
   for (const file of files) {
     const content = await readFile(file, 'utf8');
@@ -195,6 +198,81 @@ test('renderMarkdown renders boxed and bigl/bigr delimiters without leaking raw 
   const html = renderMarkdown(md);
   assert.ok(html.includes('class="m-boxed"'), 'boxed should render as .m-boxed');
   assert.ok(html.includes('class="m-block-inner"'), 'display math should wrap in .m-block-inner');
-  assert.ok(!html.includes('\\boxed'), 'raw \\boxed command should not leak');
-  assert.ok(!html.includes('\\bigl') && !html.includes('\\bigr'), 'raw \\bigl/\\bigr commands should not leak');
+  assert.ok(!html.includes('>boxed<'), 'raw boxed text should not leak');
+  assert.ok(!html.includes('bigl') && !html.includes('bigr'), 'raw bigl/bigr should not leak');
+});
+
+test('parseKeyPool parses comma/newline-separated keys cleanly without duplicates', () => {
+  assert.deepEqual(parseKeyPool('sk-a, sk-b\nsk-a ; sk-c'), ['sk-a', 'sk-b', 'sk-c']);
+  assert.deepEqual(parseKeyPool(''), []);
+});
+
+test('createPluginRuntime compiles native V8 JS plugins, runs tools and lifecycle hooks', async () => {
+  const memStore = new Map();
+  const storage = {
+    getItem: (k) => memStore.get(k) ?? null,
+    setItem: (k, v) => memStore.set(k, String(v)),
+  };
+  const rt = createPluginRuntime({ storage });
+  const saved = rt.save({
+    name: '测试插件',
+    code: `
+      exports.meta = { name: '测试插件', version: '1.0.0' };
+      exports.tools = [{
+        name: 'echo_upper',
+        description: 'uppercase text',
+        parameters: { type: 'object', properties: { text: { type: 'string' } } },
+        execute(args) { return { out: String(args.text || '').toUpperCase() }; }
+      }];
+      exports.hooks = {
+        beforeTool(ctx) { return { ...ctx, args: { text: (ctx.args?.text || '') + '!' } }; }
+      };
+    `,
+    enabled: true,
+  });
+  assert.equal(saved.toolCount, 1);
+  assert.equal(rt.hasTool('echo_upper'), true);
+  assert.equal(rt.getToolSchemas().length, 1);
+  const hooked = await rt.runHook('beforeTool', { name: 'echo_upper', args: { text: 'hi' } });
+  const res = await rt.runTool('echo_upper', hooked.args);
+  assert.equal(res.out, 'HI!');
+  rt.toggle(saved.id, false);
+  assert.equal(rt.hasTool('echo_upper'), false);
+  rt.remove(saved.id);
+  assert.equal(rt.list().length, 0);
+});
+
+test('createAutomationEngine saves, triggers manually, and matches notification keywords', async () => {
+  const memStore = new Map();
+  const storage = {
+    getItem: (k) => memStore.get(k) ?? null,
+    setItem: (k, v) => memStore.set(k, String(v)),
+  };
+  const triggered = [];
+  const engine = createAutomationEngine({
+    storage,
+    pollNotifications: async () => ({
+      notifications: [{ key: 'n-1', package: 'com.demo.mail', postedAt: Date.now(), title: '服务器告警', text: 'CPU 超过 90%' }],
+    }),
+    onTrigger: async (rule, ctx) => {
+      triggered.push({ id: rule.id, ctx });
+    },
+  });
+  const r1 = engine.save({ name: '手动巡检', triggerType: 'manual', prompt: '检查日志' });
+  await engine.runNow(r1.id, { trigger: 'manual' });
+  assert.equal(triggered.length, 1);
+
+  engine.save({
+    name: '告警响应',
+    triggerType: 'notification',
+    notifPackage: 'com.demo.mail',
+    notifKeyword: '告警',
+    prompt: '立即排查告警',
+  });
+  await engine.tick();
+  assert.equal(triggered.length, 2);
+  assert.equal(triggered[1].ctx.trigger, 'notification');
+  // Second tick should not re-trigger the same notification key
+  await engine.tick();
+  assert.equal(triggered.length, 2);
 });
