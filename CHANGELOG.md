@@ -1,3 +1,7 @@
+## v1.3.9 (versionCode 69)
+- **无头虚拟副屏截屏全链路打通 (`VirtualDisplayDaemon.java` + `VirtualDisplayController.java`)**：
+  - 新增 `SHOT_B64` 本地回环 IPC 协议，由 App 进程直接接收并写入私有 `cache/app-captures`，彻底消除 uid 2000 跨用户 `cp` 写入私有目录的 `Permission denied` 问题。
+
 ## v1.3.8 (versionCode 68)
 - **修复无头虚拟副屏创建权限与包名校验 (`VirtualDisplayDaemon.java`)**：
   - 在 Shizuku (uid 2000) 进程内通过 `createPackageContext("com.android.shell")` + `mOpPackageName` 对齐调用者包名，解决 `SecurityException: packageName must match the calling uid`。

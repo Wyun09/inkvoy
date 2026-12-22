@@ -206,18 +206,19 @@ public final class VirtualDisplayController {
             }
             File dir = new File(context.getCacheDir(), "app-captures");
             if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("无法创建截图目录");
-            String tmpRemote = "/data/local/tmp/inkvoy-vd-" + UUID.randomUUID() + ".png";
             File localFile = new File(dir, "vd-" + UUID.randomUUID() + ".png");
-            JSONObject shot = ipc("SHOT " + tmpRemote, 8000);
+            JSONObject shot = ipc("SHOT_B64", 10000);
             if (shot == null || !shot.optBoolean("ok")) {
                 String err = shot != null ? shot.optString("error", "截屏无响应") : "截屏通信超时";
                 throw new IOException("虚拟副屏截屏失败：" + err);
             }
-            try {
-                sh("cp " + tmpRemote + " " + localFile.getAbsolutePath() + " && rm -f " + tmpRemote, 8000L);
-            } catch (Exception e) {
-                try { ShizukuBridge.exec("rm -f " + tmpRemote, 4000L); } catch (Exception ignored) {}
-                throw e;
+            String b64 = shot.optString("base64", "");
+            if (b64.isEmpty()) {
+                throw new IOException("虚拟副屏截屏返回数据为空");
+            }
+            byte[] pngBytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT);
+            try (java.io.FileOutputStream fos = new java.io.FileOutputStream(localFile)) {
+                fos.write(pngBytes);
             }
             if (!localFile.isFile() || localFile.length() < 100) {
                 localFile.delete();
@@ -228,8 +229,9 @@ public final class VirtualDisplayController {
                     .put("displayId", displayId)
                     .put("width", shot.optInt("width", 0))
                     .put("height", shot.optInt("height", 0))
+                    .put("bytes", localFile.length())
                     .put("captureFile", localFile.getAbsolutePath())
-                    .put("notice", "已通过无头 ImageReader 直接抓取虚拟副屏画面（不依赖 screencap -d，不遮挡主屏）");
+                    .put("notice", "已通过本地回环 IPC 直接获取无头虚拟副屏画面（零临时文件、不遮挡主屏）");
         }
 
         if ("tap".equals(action)) {

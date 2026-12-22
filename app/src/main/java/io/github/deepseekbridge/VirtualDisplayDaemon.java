@@ -285,6 +285,46 @@ public final class VirtualDisplayDaemon {
             return;
         }
 
+        if ("SHOT_B64".equals(trimmed)) {
+            captureLatest(reader);
+            for (int i = 0; i < 15; i++) {
+                synchronized (FRAME_LOCK) {
+                    if (latestBitmap != null) break;
+                }
+                try { Thread.sleep(100L); } catch (InterruptedException ignored) {}
+                captureLatest(reader);
+            }
+            Bitmap snap = null;
+            synchronized (FRAME_LOCK) {
+                if (latestBitmap != null) {
+                    snap = latestBitmap.copy(Bitmap.Config.ARGB_8888, false);
+                }
+            }
+            if (snap == null) {
+                out.println(new JSONObject()
+                        .put("ok", false)
+                        .put("error", "虚拟副屏尚未产生渲染帧，请确认目标应用已启动且未处于休眠状态")
+                        .toString());
+                return;
+            }
+            try {
+                java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+                snap.compress(Bitmap.CompressFormat.PNG, 100, baos);
+                byte[] pngBytes = baos.toByteArray();
+                String b64 = android.util.Base64.encodeToString(pngBytes, android.util.Base64.NO_WRAP);
+                out.println(new JSONObject()
+                        .put("ok", true)
+                        .put("bytes", pngBytes.length)
+                        .put("width", snap.getWidth())
+                        .put("height", snap.getHeight())
+                        .put("base64", b64)
+                        .toString());
+            } finally {
+                snap.recycle();
+            }
+            return;
+        }
+
         if (trimmed.startsWith("SHOT ")) {
             String path = trimmed.substring(5).trim();
             captureLatest(reader);

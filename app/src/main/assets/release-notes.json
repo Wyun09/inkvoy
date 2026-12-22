@@ -1,10 +1,10 @@
 {
-  "version": "1.3.8",
-  "versionCode": 68,
-  "title": "Inkvoy v1.3.8 — 修复无头虚拟副屏 uid/packageName 校验与非公开显示权限",
+  "version": "1.3.9",
+  "versionCode": 69,
+  "title": "Inkvoy v1.3.9 — 无头虚拟副屏截屏全链路打通（本地 IPC 直传）",
   "highlights": [
-    "修复 VirtualDisplayDaemon 在 Shizuku (uid 2000) 下因 getSystemContext() 返回 android 包名触发 SecurityException: packageName must match the calling uid 的问题，改用 com.android.shell 上下文并强制对齐 mOpPackageName",
-    "移除需要 CAPTURE_VIDEO_OUTPUT 权限的 VIRTUAL_DISPLAY_FLAG_PUBLIC，改用类似 scrcpy --new-display 的非公开虚拟屏标志位阶梯降级策略",
-    "保留 v1.3.7 全部重构后的陶瓷白文件区（内联面板、图片/Markdown/ZIP 预览、重命名/排序/多选/页内查找）与副屏 launch 存活校验"
+    "修复 Shizuku (uid 2000) 执行 cp 写入 App 私有 cache/app-captures 报 Permission denied 的问题",
+    "VirtualDisplayDaemon 新增 SHOT_B64 命令，通过 127.0.0.1 本地回环直接回传 PNG 帧数据给 App 进程落盘，零临时文件、零权限冲突",
+    "完整保留 v1.3.8 无头虚拟副屏（零主屏悬浮窗 + launch 存活校验）与 v1.3.7 重构后的陶瓷白工作区文件管理"
   ]
 }
