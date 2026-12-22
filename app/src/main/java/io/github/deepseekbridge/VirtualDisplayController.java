@@ -206,19 +206,39 @@ public final class VirtualDisplayController {
             }
             File dir = new File(context.getCacheDir(), "app-captures");
             if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("无法创建截图目录");
-            File localFile = new File(dir, "vd-" + UUID.randomUUID() + ".png");
-            JSONObject shot = ipc("SHOT_B64", 10000);
+            boolean dataSaver = args.optBoolean("data_saver", true);
+            boolean forceFull = args.optBoolean("force_full", false);
+            int maxEdge = args.optInt("max_edge", dataSaver ? 720 : 1280);
+            int quality = args.optInt("quality", dataSaver ? 68 : 85);
+
+            JSONObject shot = ipc("SHOT_OPT " + maxEdge + " " + quality + " " + (forceFull ? 1 : 0), 10000);
+            if (shot == null) {
+                shot = ipc("SHOT_B64", 10000);
+            }
             if (shot == null || !shot.optBoolean("ok")) {
                 String err = shot != null ? shot.optString("error", "截屏无响应") : "截屏通信超时";
                 throw new IOException("虚拟副屏截屏失败：" + err);
+            }
+            if (shot.optBoolean("unchanged", false)) {
+                double diff = shot.optDouble("diffPercent", 0.0);
+                return new JSONObject()
+                        .put("ok", true)
+                        .put("unchanged", true)
+                        .put("displayId", displayId)
+                        .put("diffPercent", diff)
+                        .put("framesSkipped", shot.optInt("framesSkipped", 0))
+                        .put("bytesSaved", shot.optLong("bytesSaved", 0L))
+                        .put("notice", "虚拟副屏画面与上一帧几乎无变化（差异 " + diff + "%），已跳过重复传图以节省流量与 Token；如需强制重传可传 force_full=true");
             }
             String b64 = shot.optString("base64", "");
             if (b64.isEmpty()) {
                 throw new IOException("虚拟副屏截屏返回数据为空");
             }
-            byte[] pngBytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT);
+            boolean isJpg = "jpeg".equalsIgnoreCase(shot.optString("format", ""));
+            File localFile = new File(dir, "vd-" + UUID.randomUUID() + (isJpg ? ".jpg" : ".png"));
+            byte[] imgBytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT);
             try (java.io.FileOutputStream fos = new java.io.FileOutputStream(localFile)) {
-                fos.write(pngBytes);
+                fos.write(imgBytes);
             }
             if (!localFile.isFile() || localFile.length() < 100) {
                 localFile.delete();
@@ -226,12 +246,15 @@ public final class VirtualDisplayController {
             }
             return new JSONObject()
                     .put("ok", true)
+                    .put("unchanged", false)
                     .put("displayId", displayId)
                     .put("width", shot.optInt("width", 0))
                     .put("height", shot.optInt("height", 0))
                     .put("bytes", localFile.length())
+                    .put("diffPercent", shot.optDouble("diffPercent", 100.0))
                     .put("captureFile", localFile.getAbsolutePath())
-                    .put("notice", "已通过本地回环 IPC 直接获取无头虚拟副屏画面（零临时文件、不遮挡主屏）");
+                    .put("skipDedupe", true)
+                    .put("notice", "已通过省流量无头 IPC 获取虚拟副屏画面（" + (localFile.length() / 1024) + " KB，零临时文件、不遮挡主屏）");
         }
 
         if ("tap".equals(action)) {

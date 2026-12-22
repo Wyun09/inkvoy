@@ -1,3 +1,12 @@
+## v1.4.0 (versionCode 70)
+- **Phone-Use 与无头虚拟屏省流量引擎 (`VirtualDisplayDaemon.java` + `VirtualDisplayController.java` + `StudioRuntime.java`)**：
+  - 无头虚拟副屏新增 `SHOT_OPT` 命令：本地自适应缩放（默认长边 `720px`）、JPEG 压缩（`quality=68`）与 `16×16` RGB 感知指纹差分去重（帧差异 `< 1.2%` 自动跳过重复传图并返回 `unchanged: true`、`framesSkipped`、`bytesSaved`）。
+  - Phone-Use (`app_control`) 主屏截屏在 `StudioRuntime.attachAppCapture` 中同步接入 16×16 差分去重与自适应 JPEG 压缩，支持 `data_saver` / `force_full` / `max_edge` / `quality` 参数。
+- **零依赖本地网页提纯引擎 (`js/web-distill.js` + `js/entry.js`)**：
+  - 在 `browser`、`web_search`、`web_fetch` 返回给模型前自动剥离 `<script>`/`<style>`/`<svg>`/`<nav>`/`<footer>` 与常见 Cookie/登录噪点行，转为紧凑 Markdown 并去重。
+- **设置面板开关 (`js/preferences.js` + `js/ui/settings-template.js` + `js/ui/settings-view.js`)**：
+  - `设置 → 对话与上下文` 新增「省流量与省 Token 引擎」开关（默认开启）。
+
 ## v1.3.9 (versionCode 69)
 - **无头虚拟副屏截屏全链路打通 (`VirtualDisplayDaemon.java` + `VirtualDisplayController.java`)**：
   - 新增 `SHOT_B64` 本地回环 IPC 协议，由 App 进程直接接收并写入私有 `cache/app-captures`，彻底消除 uid 2000 跨用户 `cp` 写入私有目录的 `Permission denied` 问题。

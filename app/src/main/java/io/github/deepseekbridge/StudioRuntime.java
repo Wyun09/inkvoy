@@ -1,6 +1,8 @@
 package io.github.deepseekbridge;
 
 import android.content.*;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.database.Cursor;
 import android.provider.OpenableColumns;
@@ -29,6 +31,7 @@ public final class StudioRuntime {
     private final ScheduledExecutorService processCleanup=Executors.newSingleThreadScheduledExecutor();
     private final Map<String,Command> commands=new ConcurrentHashMap<>();
     private final Map<String,Pty> terminals=new ConcurrentHashMap<>();
+    private final Map<String,int[]> lastAppCaptureFp=new ConcurrentHashMap<>();
     private final RuntimeInstaller installer;
     public final ProjectFiles files;
     public final ChatMedia media;
@@ -174,22 +177,97 @@ public final class StudioRuntime {
             case "list_files":result=files.list(project,args.optString("path"));break;
             case "search_files":result=files.search(project,args.optString("path"),args.getString("query"));break;
             case "view_image":{JSONObject attachment=media.attach(files.resolve(project,args.getString("path")),project,args.getString("path"));if(!attachment.optBoolean("image"))throw new IOException("文件不是可解码的图片");result=new JSONObject().put("ok",true).put("attachment",attachment).put("notice","图片像素将在下一次模型请求中作为图像消息提供");break;}
-            case "app_control":{result=attachAppCapture(project,AppControlService.tool(context,id,args));break;}
+            case "app_control":{result=attachAppCapture(project,AppControlService.tool(context,id,args),args);break;}
             case "device_notifications":{result=NotificationBridgeService.tool(context,args);break;}
-            case "virtual_display":{result=attachAppCapture(project,VirtualDisplayController.tool(context,args));break;}
+            case "virtual_display":{result=attachAppCapture(project,VirtualDisplayController.tool(context,args),args);break;}
             case "browser":if(browserTool==null)throw new IOException("AI 浏览器尚未就绪");result=browserTool.run(id,args);break;
             default:throw new IOException("Unknown built-in tool");
         }if(!result.has("ok"))result.put("ok",true);}catch(Exception e){result=new JSONObject().put("ok",false).put("error",e.getMessage()==null?"工具执行已中断":e.getMessage());}
         if(result.toString().getBytes(StandardCharsets.UTF_8).length>524288){for(String key:new String[]{"stdout","stderr"})if(result.has(key)){String value=result.optString(key);result.put(key,value.substring(0,Math.min(16384,value.length())));}result.put("truncated",true);}
         journal().finish(id,result);return result;
     }
-    JSONObject attachAppCapture(String project,JSONObject result)throws Exception{
-        String capture=result.optString("captureFile");result.remove("captureFile");if(capture.isEmpty())return result;
-        File image=new File(capture);String path="captures/app-"+UUID.randomUUID()+".png";File saved=files.resolve(project,path);boolean committed=false;
+    private static int[] computeCaptureFingerprint(Bitmap bmp){
+        Bitmap tiny=Bitmap.createScaledBitmap(bmp,16,16,true);
+        int[] px=new int[256];
+        tiny.getPixels(px,0,16,0,0,16,16);
+        if(tiny!=bmp)tiny.recycle();
+        return px;
+    }
+    private static double computeCaptureDiffPercent(int[] a,int[] b){
+        if(a==null||b==null||a.length!=b.length)return 100.0;
+        long total=0;
+        for(int i=0;i<a.length;i++){
+            int p1=a[i],p2=b[i];
+            total+=Math.abs(((p1>>16)&0xff)-((p2>>16)&0xff));
+            total+=Math.abs(((p1>>8)&0xff)-((p2>>8)&0xff));
+            total+=Math.abs((p1&0xff)-(p2&0xff));
+        }
+        return (total*100.0)/(a.length*3.0*255.0);
+    }
+    JSONObject attachAppCapture(String project,JSONObject result,JSONObject args)throws Exception{
+        String capture=result.optString("captureFile");result.remove("captureFile");
+        boolean skipDedupe=result.optBoolean("skipDedupe",false);result.remove("skipDedupe");
+        if(capture.isEmpty())return result;
+        File image=new File(capture);
+        boolean dataSaver=args==null||args.optBoolean("data_saver",true);
+        boolean forceFull=args!=null&&args.optBoolean("force_full",false);
+        int maxEdge=args!=null?Math.max(360,Math.min(1920,args.optInt("max_edge",720))):720;
+        int quality=args!=null?Math.max(30,Math.min(95,args.optInt("quality",68))):68;
+        String ext=(capture.endsWith(".jpg")||capture.endsWith(".jpeg"))?".jpg":(dataSaver&&!skipDedupe?".jpg":".png");
+        String path="captures/app-"+UUID.randomUUID()+ext;
+        File saved=files.resolve(project,path);
+        boolean committed=false;
         try{
             File parent=saved.getParentFile();if(!parent.isDirectory()&&!parent.mkdirs())throw new IOException("无法创建项目截图目录");
-            java.nio.file.Files.copy(image.toPath(),saved.toPath());result.put("attachment",media.attach(saved,project,path));committed=true;return result;
-        }finally{image.delete();if(!committed)saved.delete();}
+            long origBytes=image.length();
+            if(dataSaver&&!skipDedupe){
+                Bitmap bmp=BitmapFactory.decodeFile(image.getPath());
+                if(bmp!=null){
+                    Bitmap outBmp=bmp;
+                    try{
+                        int[] fp=computeCaptureFingerprint(bmp);
+                        int[] prev=lastAppCaptureFp.get(project);
+                        if(!forceFull&&prev!=null){
+                            double diffPct=computeCaptureDiffPercent(prev,fp);
+                            if(diffPct<1.2){
+                                result.put("unchanged",true);
+                                result.put("diffPercent",Math.round(diffPct*100.0)/100.0);
+                                result.put("bytesSaved",origBytes);
+                                result.put("notice","画面与上一次截屏几乎无变化（差异 "+String.format(Locale.US,"%.2f",diffPct)+"%），已跳过重复传图以节省流量与 Token；如需强制重传可传 force_full=true");
+                                return result;
+                            }
+                        }
+                        lastAppCaptureFp.put(project,fp);
+                        int w=bmp.getWidth(),h=bmp.getHeight();
+                        int longest=Math.max(w,h);
+                        if(longest>maxEdge&&longest>0){
+                            float ratio=(float)maxEdge/(float)longest;
+                            outBmp=Bitmap.createScaledBitmap(bmp,Math.max(1,Math.round(w*ratio)),Math.max(1,Math.round(h*ratio)),true);
+                        }
+                        try(FileOutputStream fos=new FileOutputStream(saved)){
+                            outBmp.compress(Bitmap.CompressFormat.JPEG,quality,fos);
+                        }
+                        long optBytes=saved.length();
+                        result.put("dataSaverApplied",true);
+                        result.put("originalBytes",origBytes);
+                        result.put("compressedBytes",optBytes);
+                        if(origBytes>0&&optBytes<origBytes){
+                            result.put("savedPercent",Math.round((origBytes-optBytes)*100.0/origBytes));
+                        }
+                        result.put("attachment",media.attach(saved,project,path));
+                        committed=true;
+                        return result;
+                    }finally{
+                        if(outBmp!=bmp)outBmp.recycle();
+                        bmp.recycle();
+                    }
+                }
+            }
+            java.nio.file.Files.copy(image.toPath(),saved.toPath());
+            result.put("attachment",media.attach(saved,project,path));
+            committed=true;
+            return result;
+        }finally{image.delete();if(!committed&&saved.exists())saved.delete();}
     }
     private void managedChanged(){emit("work",work.get()+managed.activeCount());emit("process",true);}
     private JSONObject managedTool(String id,String project,JSONObject args)throws Exception{

@@ -261,6 +261,14 @@ export function buildSettingsShellHtml({ presets, builtinSkills, toastStyles, pr
                 <button type="button" data-val="compat">兼容</button>
               </div>
             </div>
+            <div class="s-row">
+              <span class="s-row-ic">${svgIcon('sliders', 'ic sm')}</span>
+              <div class="s-row-info">
+                <div class="s-row-title">省流量与省 Token 引擎</div>
+                <div class="s-row-sub">截屏自适应压缩、静态画面去重、网页本地提纯</div>
+              </div>
+              <button type="button" class="micro-switch on" id="s-data-saver-sw" role="switch" aria-checked="true"></button>
+            </div>
           </div>
         </div>
 

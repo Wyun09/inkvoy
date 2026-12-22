@@ -1246,6 +1246,12 @@ export function createSettingsView(container, {
       gSw.classList.toggle('on', !!prefs.autoLoadProjectGuide);
       gSw.setAttribute('aria-checked', String(!!prefs.autoLoadProjectGuide));
     }
+    const dsSw = q('#s-data-saver-sw');
+    if (dsSw) {
+      const dsOn = prefs.dataSaver !== false;
+      dsSw.classList.toggle('on', dsOn);
+      dsSw.setAttribute('aria-checked', String(dsOn));
+    }
     qa('#s-preset-grid .s-preset-chip').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.preset === prefs.promptPreset);
     });
@@ -1291,6 +1297,13 @@ export function createSettingsView(container, {
     savePrefs({ autoLoadProjectGuide: next });
     renderV122Prefs();
     toast(next ? '已开启项目 INKVOY.md 自动加载' : '已关闭项目 INKVOY.md 自动加载');
+  });
+  q('#s-data-saver-sw')?.addEventListener('click', () => {
+    const cur = loadPrefs().dataSaver !== false;
+    const next = !cur;
+    savePrefs({ dataSaver: next });
+    renderV122Prefs();
+    toast(next ? '已开启省流量与省 Token 引擎' : '已关闭省流量引擎（将传输原始高清截屏与完整网页）');
   });
   q('#s-preset-grid')?.addEventListener('click', (e) => {
     const btn = e.target.closest('.s-preset-chip[data-preset]');

@@ -58,6 +58,7 @@ const DEFAULT_PREFS = {
   promptPreset: 'default',
   customPrompt: '',
   autoLoadProjectGuide: true,
+  dataSaver: true,
   commandApprovalMode: 'confirm', // 'confirm' | 'auto'
   toastStyle: 'crisp-white', // 'crisp-white' | 'frosted-glass' | 'translucent' | 'pill-accent'
   customSlash: []

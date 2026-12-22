@@ -51,6 +51,11 @@ public final class VirtualDisplayDaemon {
     private static int vdDpi = 240;
     private static int vdDisplayId = -1;
     private static int vdFlagsUsed = 0;
+    private static byte[] lastSentFingerprint = null;
+    private static long lastSentBytes = 0L;
+    private static int framesCaptured = 0;
+    private static int framesSkipped = 0;
+    private static long bytesSaved = 0L;
     private static volatile boolean running = true;
 
     public static void main(String[] args) {
@@ -274,7 +279,10 @@ public final class VirtualDisplayDaemon {
                     .put("dpi", vdDpi)
                     .put("flags", vdFlagsUsed)
                     .put("hasFrame", latestBitmap != null)
-                    .put("lastFrameTime", latestFrameTime);
+                    .put("lastFrameTime", latestFrameTime)
+                    .put("framesCaptured", framesCaptured)
+                    .put("framesSkipped", framesSkipped)
+                    .put("bytesSaved", bytesSaved);
             out.println(resp.toString());
             return;
         }
@@ -282,6 +290,81 @@ public final class VirtualDisplayDaemon {
         if ("QUIT".equals(trimmed)) {
             running = false;
             out.println("{\"ok\":true,\"stopped\":true}");
+            return;
+        }
+
+        if (trimmed.startsWith("SHOT_OPT")) {
+            String[] parts = trimmed.split("\\s+");
+            int maxEdge = parts.length > 1 ? Math.max(320, Math.min(1600, parseInt(parts[1], 720))) : 720;
+            int quality = parts.length > 2 ? Math.max(35, Math.min(95, parseInt(parts[2], 68))) : 68;
+            boolean force = parts.length > 3 && ("1".equals(parts[3]) || "true".equalsIgnoreCase(parts[3]));
+
+            captureLatest(reader);
+            for (int i = 0; i < 15; i++) {
+                synchronized (FRAME_LOCK) {
+                    if (latestBitmap != null) break;
+                }
+                try { Thread.sleep(100L); } catch (InterruptedException ignored) {}
+                captureLatest(reader);
+            }
+            Bitmap snap = null;
+            synchronized (FRAME_LOCK) {
+                if (latestBitmap != null) {
+                    snap = latestBitmap.copy(Bitmap.Config.ARGB_8888, false);
+                }
+            }
+            if (snap == null) {
+                out.println(new JSONObject()
+                        .put("ok", false)
+                        .put("error", "虚拟副屏尚未产生渲染帧，请确认目标应用已启动且未处于休眠状态")
+                        .toString());
+                return;
+            }
+            try {
+                byte[] fp = computeFingerprint(snap);
+                double diffPct = lastSentFingerprint == null ? 100.0 : computeDiffPercent(lastSentFingerprint, fp);
+                if (!force && lastSentFingerprint != null && diffPct < 1.2) {
+                    framesSkipped++;
+                    bytesSaved += Math.max(40000L, lastSentBytes);
+                    out.println(new JSONObject()
+                            .put("ok", true)
+                            .put("unchanged", true)
+                            .put("diffPercent", Math.round(diffPct * 100.0) / 100.0)
+                            .put("framesCaptured", framesCaptured)
+                            .put("framesSkipped", framesSkipped)
+                            .put("bytesSaved", bytesSaved)
+                            .toString());
+                    return;
+                }
+
+                Bitmap encodedBmp = scaleDown(snap, maxEdge);
+                try {
+                    java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+                    encodedBmp.compress(Bitmap.CompressFormat.JPEG, quality, baos);
+                    byte[] jpgBytes = baos.toByteArray();
+                    lastSentFingerprint = fp;
+                    lastSentBytes = jpgBytes.length;
+                    framesCaptured++;
+                    String b64 = android.util.Base64.encodeToString(jpgBytes, android.util.Base64.NO_WRAP);
+                    out.println(new JSONObject()
+                            .put("ok", true)
+                            .put("unchanged", false)
+                            .put("diffPercent", Math.round(diffPct * 100.0) / 100.0)
+                            .put("format", "jpeg")
+                            .put("bytes", jpgBytes.length)
+                            .put("width", encodedBmp.getWidth())
+                            .put("height", encodedBmp.getHeight())
+                            .put("framesCaptured", framesCaptured)
+                            .put("framesSkipped", framesSkipped)
+                            .put("bytesSaved", bytesSaved)
+                            .put("base64", b64)
+                            .toString());
+                } finally {
+                    if (encodedBmp != snap) encodedBmp.recycle();
+                }
+            } finally {
+                snap.recycle();
+            }
             return;
         }
 
@@ -372,6 +455,43 @@ public final class VirtualDisplayDaemon {
         }
 
         out.println("{\"ok\":false,\"error\":\"Unknown command\"}");
+    }
+
+    private static byte[] computeFingerprint(Bitmap bmp) {
+        Bitmap small = Bitmap.createScaledBitmap(bmp, 16, 16, true);
+        int[] px = new int[256];
+        small.getPixels(px, 0, 16, 0, 0, 16, 16);
+        if (small != bmp) small.recycle();
+        byte[] fp = new byte[768];
+        for (int i = 0; i < 256; i++) {
+            int c = px[i];
+            fp[i * 3] = (byte) ((c >> 16) & 0xFF);
+            fp[i * 3 + 1] = (byte) ((c >> 8) & 0xFF);
+            fp[i * 3 + 2] = (byte) (c & 0xFF);
+        }
+        return fp;
+    }
+
+    private static double computeDiffPercent(byte[] a, byte[] b) {
+        if (a == null || b == null || a.length != b.length || a.length == 0) return 100.0;
+        long sum = 0L;
+        for (int i = 0; i < a.length; i++) {
+            int va = a[i] & 0xFF;
+            int vb = b[i] & 0xFF;
+            sum += Math.abs(va - vb);
+        }
+        return (sum * 100.0) / (a.length * 255.0);
+    }
+
+    private static Bitmap scaleDown(Bitmap src, int maxEdge) {
+        int w = src.getWidth();
+        int h = src.getHeight();
+        int longest = Math.max(w, h);
+        if (longest <= maxEdge || maxEdge <= 0) return src;
+        float ratio = (float) maxEdge / (float) longest;
+        int nw = Math.max(1, Math.round(w * ratio));
+        int nh = Math.max(1, Math.round(h * ratio));
+        return Bitmap.createScaledBitmap(src, nw, nh, true);
     }
 
     private static int parseInt(String s, int def) {

@@ -14,6 +14,8 @@ import {createAgentTools,createWebSearch} from './agent-tools.js';
 import {createMemory} from './memory.js';
 import {createPluginRuntime} from './plugin-runtime.js';
 import {createAutomationEngine} from './automations.js';
+import {distillToolResult} from './web-distill.js';
+import {loadPrefs} from './preferences.js';
 globalThis.Buffer = MobileBuffer;
 let sequence = 0;
 const statePending = new Map();
@@ -28,13 +30,33 @@ let providerInitial={};try{providerInitial=JSON.parse(NativeBridge.loadProviders
 const providers=createProviders({initial:providerInitial,save:raw=>saveLocal('provider',raw),onChange:state=>window.StudioUI?.providerState(state)});
 const pending = new Map();
 const workspacePending = new Map(), clientRequests = new Map();
-const workspace = (operation, argument = {}) => new Promise((resolve, reject) => {
-  const id = ++sequence;
-  const timer = setTimeout(() => { workspacePending.delete(id); reject(new Error('本机操作等待超时，请检查工具记录再重试。')); }, ['runtime.ensure', 'runtime.test', 'tool.execute','extension.stdio.open'].includes(operation) ? 1200000 : (operation.startsWith('account.')||operation==='network.test')?120000:20000);
-  workspacePending.set(id, {resolve,reject,timer});
-  if (!NativeBridge.workspaceRequest) { clearTimeout(timer); workspacePending.delete(id); reject(new Error('此界面需要 v2 原生运行时')); return; }
-  NativeBridge.workspaceRequest(id, operation, JSON.stringify(argument));
-});
+const workspace = (operation, argument = {}) => {
+  let payload = argument;
+  let toolName = '';
+  const dataSaverEnabled = loadPrefs().dataSaver !== false;
+  if (operation === 'tool.execute' && argument && typeof argument === 'object') {
+    toolName = String(argument.name || '');
+    if ((toolName === 'app_control' || toolName === 'virtual_display') && argument.args && typeof argument.args === 'object' && argument.args.data_saver === undefined) {
+      payload = { ...argument, args: { ...argument.args, data_saver: dataSaverEnabled } };
+    }
+  }
+  return new Promise((resolve, reject) => {
+    const id = ++sequence;
+    const timer = setTimeout(() => { workspacePending.delete(id); reject(new Error('本机操作等待超时，请检查工具记录再重试。')); }, ['runtime.ensure', 'runtime.test', 'tool.execute','extension.stdio.open'].includes(operation) ? 1200000 : (operation.startsWith('account.')||operation==='network.test')?120000:20000);
+    const wrappedResolve = (value) => {
+      try {
+        if (operation === 'tool.execute' && dataSaverEnabled && (toolName === 'browser' || toolName === 'web_search' || toolName === 'web_fetch')) {
+          resolve(distillToolResult(toolName, value, { dataSaver: true }));
+          return;
+        }
+      } catch {}
+      resolve(value);
+    };
+    workspacePending.set(id, {resolve:wrappedResolve,reject,timer});
+    if (!NativeBridge.workspaceRequest) { clearTimeout(timer); workspacePending.delete(id); reject(new Error('此界面需要 v2 原生运行时')); return; }
+    NativeBridge.workspaceRequest(id, operation, JSON.stringify(payload));
+  });
+};
 const rpc = (operation, argument) => new Promise((resolve, reject) => {
   const id = ++sequence;
   const timer = setTimeout(() => { pending.delete(id); reject(Object.assign(new Error('Android WebView 操作超时。'), { code: 'android_webview_timeout', status: 504 })); }, operation === 'navigate' ? 35000 : 10000);
@@ -133,7 +155,7 @@ const extraSystemTools={
   },
   cancel:()=>false
 };
-const agentTools={...interactions,cancelPreparation:()=>extensions.cancelPreparation(),supports:name=>memory.supports(name)||extraSystemTools.supports(name)||coordinator.supports(name)||extensions.supports(name)||interactions.supports(name),run:(id,name,args,context)=>memory.supports(name)?memory.run(id,name,args,context):extraSystemTools.supports(name)?extraSystemTools.run(id,name,args,context):coordinator.supports(name)?coordinator.run(id,name,args,context):extensions.supports(name)?extensions.run(id,name,args,context):interactions.run(id,name,args,context),cancel:id=>coordinator.cancel(id)||extensions.cancel(id)||interactions.cancel(id)};
+const agentTools={...interactions,cancelPreparation:()=>extensions.cancelPreparation(),supports:name=>memory.supports(name)||extraSystemTools.supports(name)||coordinator.supports(name)||extensions.supports(name)||interactions.supports(name),run:async(id,name,args,context)=>{const raw=await(memory.supports(name)?memory.run(id,name,args,context):extraSystemTools.supports(name)?extraSystemTools.run(id,name,args,context):coordinator.supports(name)?coordinator.run(id,name,args,context):extensions.supports(name)?extensions.run(id,name,args,context):interactions.run(id,name,args,context));return (name==='web_search'||name==='web_fetch'||name==='browser')?distillToolResult(name,raw,{dataSaver:loadPrefs().dataSaver!==false}):raw;},cancel:id=>coordinator.cancel(id)||extensions.cancel(id)||interactions.cancel(id)};
 const renderClient=frameQueue(state=>window.StudioUI?.render(state));
 const client = createClient({
   modelInfo:()=>providers.current()?{name:providers.current().name,model:providers.current().model,source:'api',provider:{...providers.current()}}:{name:'DeepSeek',model:'deepseek-web',source:'web'},

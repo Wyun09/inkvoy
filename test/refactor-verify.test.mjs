@@ -10,6 +10,7 @@ import { parseKeyPool } from '../js/key-pool.js';
 import { createPluginRuntime } from '../js/plugin-runtime.js';
 import { createAutomationEngine } from '../js/automations.js';
 import { sortFileEntries } from '../js/ui/file-manager.js';
+import { distillHtmlToMarkdown, distillTextNoise, distillToolResult } from '../js/web-distill.js';
 
 test('stop() immediately unlocks chat during a hanging tool and allows sending a new message right away', async () => {
   let nativeCancelCalled = false;
@@ -287,4 +288,41 @@ test('sortFileEntries keeps directories first and sorts by name, time, or size',
   assert.deepEqual(sortFileEntries(sample, 'name').map((x) => x.name), ['src', 'a.txt', 'b.txt']);
   assert.deepEqual(sortFileEntries(sample, 'time').map((x) => x.name), ['src', 'a.txt', 'b.txt']);
   assert.deepEqual(sortFileEntries(sample, 'size').map((x) => x.name), ['src', 'a.txt', 'b.txt']);
+});
+
+test('web-distill strips HTML boilerplate, deduplicates noise, and compresses browser tool outputs', () => {
+  const html = `
+    <html><head><style>.ad{display:none}</style><script>alert(1)</script></head>
+    <body>
+      <nav><a href="https://example.com/nav">Menu</a></nav>
+      <main>
+        <h1>Inkvoy Engine</h1>
+        <p>Privacy Policy</p>
+        <p>Adaptive JPEG compression saves 80% bandwidth.</p>
+        <p>Adaptive JPEG compression saves 80% bandwidth.</p>
+        <ul><li>Frame-diff dedup</li><li>Local distillation</li></ul>
+        <pre><code>const x = 1;</code></pre>
+        ${'<p>Extra paragraph padding to ensure main body exceeds threshold.</p>'.repeat(5)}
+      </main>
+      <footer>All Rights Reserved</footer>
+    </body></html>
+  `;
+  const md = distillHtmlToMarkdown(html, { maxChars: 2000 });
+  assert.ok(md.text.includes('# Inkvoy Engine'));
+  assert.ok(md.text.includes('- Frame-diff dedup'));
+  assert.ok(!md.text.includes('alert(1)'));
+  assert.ok(!md.text.includes('All Rights Reserved'));
+  assert.ok(md.savedPct > 20);
+
+  const noise = distillTextNoise('Accept All Cookies\nLine A\nLine A\nLine B\n返回顶部', { maxChars: 500 });
+  assert.equal(noise.text, 'Line A\nLine B');
+
+  const bigHtml = '<html><body><script>var a=1;</script><main><h2>Title</h2>' + '<p>Important content sentence.</p>'.repeat(40) + '</main></body></html>';
+  const toolRes = distillToolResult('browser', { ok: true, html: bigHtml }, { dataSaver: true, maxChars: 1000 });
+  assert.ok(toolRes._distill);
+  assert.ok(toolRes._distill.savedPct > 0);
+  assert.ok(toolRes.html.includes('## Title'));
+
+  const untouched = distillToolResult('browser', { ok: true, html: bigHtml }, { dataSaver: false });
+  assert.equal(untouched.html, bigHtml);
 });
