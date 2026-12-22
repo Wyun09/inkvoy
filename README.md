@@ -1,6 +1,6 @@
 # Inkvoy
 
-Android 手机上的本机直连 AI 工作台与开发终端（当前版本 **v1.4.0** / `versionCode 70`），无需 Root、无需下载 586 MB 隔离镜像，完整 APK 仅约 1.1 MB。
+Android 手机上的本机直连 AI 工作台与开发终端（当前版本 **v1.4.1** / `versionCode 71`），无需 Root、无需下载 586 MB 隔离镜像，完整 APK 仅约 1.1 MB。
 
 ## 核心特性
 

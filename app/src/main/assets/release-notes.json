@@ -1,11 +1,10 @@
 {
-  "version": "1.4.0",
-  "versionCode": 70,
-  "title": "Inkvoy v1.4.0 — Phone-Use 与无头虚拟屏省流量引擎",
+  "version": "1.4.1",
+  "versionCode": 71,
+  "title": "Inkvoy v1.4.1 — 彻底解除聊天记录体积与会话数量上限",
   "highlights": [
-    "无头虚拟副屏新增 SHOT_OPT 协议：自适应长边缩放（720px）+ JPEG 压缩（q=68）+ 16×16 感知指纹画面差分去重（变化 <1.2% 自动跳过重传）",
-    "Phone-Use 主屏截屏（app_control）接入同等差分去重与自适应 JPEG 压缩，大幅降低视觉控屏流量与 Token 消耗（支持 force_full=true 强制原图重传）",
-    "新增零依赖本地网页提纯引擎（js/web-distill.js），自动剥离脚本/样式/导航/页脚与重复噪点后再送入模型",
-    "设置 → 对话与上下文新增「省流量与省 Token 引擎」一键开关，默认开启且随时可切换"
+    "移除 js/client.js 中 3MB 聊天记录体积硬限制，长对话与高频工具调用不再触发「聊天记录无法安全保存，任务已暂停」",
+    "同步移除 Java 持久化层（BridgeRuntime / EncryptedStateStore）24MB 体积限制",
+    "移除新建/加载/导入时的 32/48 个会话数量上限"
   ]
 }

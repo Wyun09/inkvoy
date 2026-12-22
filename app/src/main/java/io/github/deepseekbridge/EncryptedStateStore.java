@@ -12,14 +12,14 @@ import javax.crypto.SecretKey;
 /** Bounded, authenticated and atomic local state. The key is supplied by the
  * Android Keystore in production; host tests use an isolated generated key. */
 public final class EncryptedStateStore {
-    public static final int MAX_BYTES = 24 * 1024 * 1024;
+    public static final int MAX_BYTES = Integer.MAX_VALUE;
     private static final byte[] MAGIC = { 68, 83, 72, 49 };
     private final File file;
     private final SecretKey key;
     public EncryptedStateStore(File file, SecretKey key) { this.file = file; this.key = key; }
     public synchronized String load() throws IOException, GeneralSecurityException {
         if (!file.exists()) return "{}";
-        if (file.length() > MAX_BYTES + 64 || file.length() < 32) throw new IOException("Invalid local state size");
+        if (file.length() < 32) throw new IOException("Invalid local state size");
         byte[] data = Files.readAllBytes(file.toPath());
         if (!Arrays.equals(MAGIC, Arrays.copyOf(data, 4))) throw new IOException("Unknown local state version");
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
@@ -29,7 +29,6 @@ public final class EncryptedStateStore {
     }
     public synchronized void save(String value) throws IOException, GeneralSecurityException {
         byte[] plain = value.getBytes(StandardCharsets.UTF_8);
-        if (plain.length > MAX_BYTES) throw new IOException("Local state exceeds limit");
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, key); // Keystore generates a fresh IV.
         byte[] iv = cipher.getIV(); if (iv.length != 12) throw new GeneralSecurityException("Unexpected GCM IV length");

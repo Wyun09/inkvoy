@@ -10,7 +10,7 @@ import {LOCAL_TOOLS,SYSTEM,isProgressOnly} from './client-tools.js';
 export {sessionDirFor,normalizeWorkspacePath,LOCAL_TOOLS,isProgressOnly};
 
 export function createClient({ request, cancel, native, agentTools,initialState={}, saveState=()=>true, onChange=()=>{}, modelInfo=()=>({name:'DeepSeek',model:'deepseek-web',source:'web'}), maxSteps=Infinity, serialize=JSON.stringify, toolCatalog=()=>LOCAL_TOOLS, extensionInstructions=()=>[], activeSkills=()=>[], ensureExtensions=async()=>{}, memoryPrompt=()=>'', enableSkillPlugin=async()=>{}, coordinationInfo=()=>[], generateTitle=null, confirmToolExecution=null }) {
-  const sessions = Array.isArray(initialState.sessions) ? initialState.sessions.filter(s=>s && typeof s.id==='string' && Array.isArray(s.messages)).slice(0,32) : [];
+  const sessions = Array.isArray(initialState.sessions) ? initialState.sessions.filter(s=>s && typeof s.id==='string' && Array.isArray(s.messages)) : [];
   for(const s of sessions) {s.work=normalizeWork(s.work);s.work.runs=s.work.runs.map(r=>['queued','running','tools'].includes(r.status)?{...r,status:'interrupted',error:'上次协作被中断；不会自动重跑'}:r);s.settings={agent:true,thinking:false,search:true,creator:false,...s.settings};if(['preparing','generating','tools','compacting','cancelling'].includes(s.status)) { s.status='interrupted';s.notice='上次运行被中断。检查命令记录后，可继续任务；不会自动重跑工具。'; }}
   let selected = sessions.some(s=>s.id===initialState.selected) ? initialState.selected : sessions[0]?.id;
   let active=null,draft=null,draftTimer;
@@ -24,7 +24,7 @@ export function createClient({ request, cancel, native, agentTools,initialState=
     let rawReady;try{rawReady=Promise.resolve(serialize({version:2,selected,sessions}));}catch(error){rawReady=Promise.reject(error);}void rawReady.catch(()=>{});pendingSaves++;
     const durable=writes.catch(()=>{}).then(async()=>{
       const raw=await rawReady;
-      if(raw!==savedRaw&&(raw.length>3000000||await saveState(raw)===false))throw new Error('聊天记录无法安全保存，请先导出或清理旧会话。任务已暂停。');
+      if(raw!==savedRaw&&await saveState(raw)===false)throw new Error('聊天记录写入磁盘失败，请检查设备剩余存储空间后重试。');
       savedRaw=raw;storageError='';
     });
     writes=durable;
@@ -38,7 +38,6 @@ export function createClient({ request, cancel, native, agentTools,initialState=
   function create(title='', project='p-workspace') {
     const existingEmpty = !title ? sessions.find(x => !x.messages.length && !x.forkedFrom) : null;
     if (existingEmpty) { selected = existingEmpty.id; publish(false); return existingEmpty; }
-    if(sessions.length>=32) throw new Error('已保留 32 个会话，请先导出并删除不需要的会话。');
     const id=randomUUID(),s={id,project:(project&&/^p-[a-zA-Z0-9_-]{1,80}$/.test(project))?project:'p-workspace',sessionDir:sessionDirFor(id),title:title||'',titleGenerated:Boolean(title),messages:[],checkpoints:[],status:'idle',createdAt:Date.now(),updatedAt:Date.now(),settings:{agent:true,thinking:false,reasoningEffort:'auto',search:true,creator:false},work:normalizeWork(),pinned:false,archived:false};
     sessions.unshift(s);selected=id;publish(false);return s;
   }
@@ -525,7 +524,6 @@ export function createClient({ request, cancel, native, agentTools,initialState=
     for(let i=imported.length-1;i>=0;i--){
       sessions.unshift(imported[i]);
     }
-    if(sessions.length>48)sessions.length=48;
     selected=imported[0].id;
     publish(false);
     return {count:imported.length,session:imported[0]};

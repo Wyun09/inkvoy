@@ -1,3 +1,8 @@
+## v1.4.1 (versionCode 71)
+- **解除聊天记录体积与会话数硬限制 (`js/client.js` + `BridgeRuntime.java` + `EncryptedStateStore.java`)**：
+  - 移除 `js/client.js` 中 `3,000,000` 字符（3MB）保存上限，避免长会话中途弹出「聊天记录无法安全保存，请先导出或清理旧会话。任务已暂停」。
+  - 移除 `BridgeRuntime.saveLocalState` 与 `EncryptedStateStore` 的 `24MB` 体积上限，以及 `32`/`48` 个会话数量截断限制。
+
 ## v1.4.0 (versionCode 70)
 - **Phone-Use 与无头虚拟屏省流量引擎 (`VirtualDisplayDaemon.java` + `VirtualDisplayController.java` + `StudioRuntime.java`)**：
   - 无头虚拟副屏新增 `SHOT_OPT` 命令：本地自适应缩放（默认长边 `720px`）、JPEG 压缩（`quality=68`）与 `16×16` RGB 感知指纹差分去重（帧差异 `< 1.2%` 自动跳过重复传图并返回 `unchanged: true`、`framesSkipped`、`bytesSaved`）。

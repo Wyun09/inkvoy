@@ -405,7 +405,7 @@ public final class BridgeRuntime implements LoopbackServer.Dispatcher {
         @JavascriptInterface public boolean saveClientState(String raw) { return current() && clientState.save(raw); }
         @JavascriptInterface public void saveLocalState(int id, String channel, String raw) {
             if (!current()) return;
-            if (raw == null || raw.length() > 24000000 || !("client".equals(channel) || "engine".equals(channel) || "provider".equals(channel))) {
+            if (raw == null || !("client".equals(channel) || "engine".equals(channel) || "provider".equals(channel))) {
                 main.post(() -> { if (current()) js("AndroidEngine.stateSaved(" + id + ",false)"); }); return;
             }
             stateWriter.execute(() -> {
