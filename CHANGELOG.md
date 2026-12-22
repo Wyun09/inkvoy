@@ -1,3 +1,8 @@
+## v1.3.8 (versionCode 68)
+- **修复无头虚拟副屏创建权限与包名校验 (`VirtualDisplayDaemon.java`)**：
+  - 在 Shizuku (uid 2000) 进程内通过 `createPackageContext("com.android.shell")` + `mOpPackageName` 对齐调用者包名，解决 `SecurityException: packageName must match the calling uid`。
+  - 移除需要 `CAPTURE_VIDEO_OUTPUT` 的 `VIRTUAL_DISPLAY_FLAG_PUBLIC`，改用非公开 `OWN_CONTENT_ONLY` 标志位阶梯回退（对齐 `scrcpy --new-display` 行为）并输出每次尝试的详细诊断信息。
+
 ## v1.3.7 (versionCode 67)
 - **工作区文件管理全面重构 (`js/ui/file-manager.js`)**：
   - 彻底移除原生 `prompt()` / `confirm()`，替换为陶瓷白内联输入与确认面板。

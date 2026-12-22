@@ -10,6 +10,7 @@ import android.media.ImageReader;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
+import android.os.Process;
 
 import org.json.JSONObject;
 
@@ -19,6 +20,7 @@ import java.io.FileOutputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.io.PrintWriter;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.net.InetAddress;
 import java.net.ServerSocket;
@@ -27,14 +29,14 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Headless Virtual Display daemon executed under Shizuku (uid 2000) via app_process.
+ * Headless Virtual Display daemon executed under Shizuku (uid 2000 / com.android.shell) via app_process.
  * Creates a true headless VirtualDisplay backed by an ImageReader Surface (zero main-screen
  * overlay window, zero screencap -d dependency) and serves local IPC commands on 127.0.0.1.
  */
 public final class VirtualDisplayDaemon {
     public static final int DEFAULT_PORT = 18791;
 
-    // Hidden DisplayManager flags supported by shell uid (2000) on Android 11-15
+    // Hidden DisplayManager flags on Android 11-15
     private static final int FLAG_SUPPORTS_TOUCH = 1 << 6;
     private static final int FLAG_ROTATES_WITH_CONTENT = 1 << 7;
     private static final int FLAG_DESTROY_CONTENT_ON_REMOVAL = 1 << 8;
@@ -48,6 +50,7 @@ public final class VirtualDisplayDaemon {
     private static int vdHeight = 1280;
     private static int vdDpi = 240;
     private static int vdDisplayId = -1;
+    private static int vdFlagsUsed = 0;
     private static volatile boolean running = true;
 
     public static void main(String[] args) {
@@ -70,8 +73,8 @@ public final class VirtualDisplayDaemon {
                 Looper.prepareMainLooper();
             }
 
-            Context sysCtx = obtainSystemContext();
-            DisplayManager dm = (DisplayManager) sysCtx.getSystemService(Context.DISPLAY_SERVICE);
+            Context shellCtx = obtainMatchingUidContext();
+            DisplayManager dm = (DisplayManager) shellCtx.getSystemService(Context.DISPLAY_SERVICE);
             if (dm == null) {
                 throw new IllegalStateException("DisplayManager unavailable in app_process");
             }
@@ -87,7 +90,7 @@ public final class VirtualDisplayDaemon {
             vdDisplayId = vd.getDisplay().getDisplayId();
 
             server = new ServerSocket(port, 8, InetAddress.getByName("127.0.0.1"));
-            System.out.println("INKVOY_VD_READY displayId=" + vdDisplayId + " port=" + port);
+            System.out.println("INKVOY_VD_READY displayId=" + vdDisplayId + " port=" + port + " flags=" + vdFlagsUsed);
             System.out.flush();
 
             final ImageReader activeReader = reader;
@@ -123,46 +126,101 @@ public final class VirtualDisplayDaemon {
         }
     }
 
-    private static Context obtainSystemContext() throws Exception {
+    /**
+     * Returns a Context whose packageName/opPackageName matches Process.myUid().
+     * Under Shizuku (uid 2000), ActivityThread.systemMain().getSystemContext() reports
+     * packageName="android" (uid 1000), which DisplayManagerService rejects with
+     * SecurityException("packageName must match the calling uid"). Switching to
+     * "com.android.shell" fixes the uid/package check on Android 11-15.
+     */
+    private static Context obtainMatchingUidContext() throws Exception {
         Class<?> atClass = Class.forName("android.app.ActivityThread");
         Method systemMain = atClass.getMethod("systemMain");
         Object at = systemMain.invoke(null);
         Method getSystemContext = atClass.getMethod("getSystemContext");
-        Context ctx = (Context) getSystemContext.invoke(at);
-        if (ctx == null) {
+        Context sysCtx = (Context) getSystemContext.invoke(at);
+        if (sysCtx == null) {
             throw new IllegalStateException("ActivityThread.getSystemContext() returned null");
         }
+
+        String targetPkg = Process.myUid() == Process.SHELL_UID ? "com.android.shell" : null;
+        if (targetPkg == null) {
+            String[] pkgs = sysCtx.getPackageManager().getPackagesForUid(Process.myUid());
+            if (pkgs != null && pkgs.length > 0) targetPkg = pkgs[0];
+        }
+        if (targetPkg == null || targetPkg.isEmpty()) {
+            return sysCtx;
+        }
+
+        Context ctx = sysCtx;
+        try {
+            ctx = sysCtx.createPackageContext(targetPkg, Context.CONTEXT_IGNORE_SECURITY);
+        } catch (Throwable ignored) {
+            try {
+                ctx = sysCtx.createPackageContext(targetPkg, 0);
+            } catch (Throwable ignored2) {
+                ctx = sysCtx;
+            }
+        }
+
+        // Ensure mOpPackageName / mBasePackageName match targetPkg on ROMs where createPackageContext keeps "android"
+        forceField(ctx, "mOpPackageName", targetPkg);
+        forceField(ctx, "mBasePackageName", targetPkg);
         return ctx;
     }
 
+    private static void forceField(Object obj, String fieldName, String value) {
+        Class<?> cls = obj.getClass();
+        while (cls != null) {
+            try {
+                Field f = cls.getDeclaredField(fieldName);
+                f.setAccessible(true);
+                f.set(obj, value);
+                return;
+            } catch (Throwable ignored) {
+                cls = cls.getSuperclass();
+            }
+        }
+    }
+
+    /**
+     * Avoids VIRTUAL_DISPLAY_FLAG_PUBLIC (which requires CAPTURE_VIDEO_OUTPUT that shell uid lacks
+     * on ColorOS / Android 13) and tries progressively safer non-public flag combinations, matching
+     * scrcpy's --new-display behavior.
+     */
     private static VirtualDisplay createHeadlessDisplay(DisplayManager dm, int w, int h, int dpi, ImageReader reader) {
-        int baseFlags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC
-                | DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
+        int ownContent = DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY;
+        int baseInteractive = ownContent
                 | FLAG_SUPPORTS_TOUCH
                 | FLAG_ROTATES_WITH_CONTENT
                 | FLAG_DESTROY_CONTENT_ON_REMOVAL;
 
         int[] flagAttempts = new int[] {
-            baseFlags | FLAG_TRUSTED | FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS,
-            baseFlags | FLAG_TRUSTED,
-            baseFlags,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC | DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
+            baseInteractive | FLAG_TRUSTED | FLAG_SHOULD_SHOW_SYSTEM_DECORATIONS,
+            baseInteractive | FLAG_TRUSTED,
+            baseInteractive,
+            ownContent | DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION,
+            ownContent,
+            0
         };
 
-        RuntimeException lastErr = null;
+        StringBuilder errs = new StringBuilder();
         for (int flags : flagAttempts) {
             try {
                 VirtualDisplay vd = dm.createVirtualDisplay(
                         "InkvoyHeadlessVD", w, h, dpi, reader.getSurface(), flags);
                 if (vd != null && vd.getDisplay() != null && vd.getDisplay().getDisplayId() > 0) {
+                    vdFlagsUsed = flags;
                     return vd;
                 }
-            } catch (RuntimeException e) {
-                lastErr = e;
+            } catch (Throwable e) {
+                if (errs.length() > 0) errs.append(" | ");
+                errs.append("flags=0x").append(Integer.toHexString(flags))
+                    .append(":").append(e.getClass().getSimpleName())
+                    .append("(").append(e.getMessage()).append(")");
             }
         }
-        if (lastErr != null) throw lastErr;
-        throw new IllegalStateException("createVirtualDisplay returned null");
+        throw new IllegalStateException("createVirtualDisplay 全部组合均失败: " + errs);
     }
 
     private static void captureLatest(ImageReader reader) {
@@ -214,6 +272,7 @@ public final class VirtualDisplayDaemon {
                     .put("width", vdWidth)
                     .put("height", vdHeight)
                     .put("dpi", vdDpi)
+                    .put("flags", vdFlagsUsed)
                     .put("hasFrame", latestBitmap != null)
                     .put("lastFrameTime", latestFrameTime);
             out.println(resp.toString());
@@ -229,7 +288,6 @@ public final class VirtualDisplayDaemon {
         if (trimmed.startsWith("SHOT ")) {
             String path = trimmed.substring(5).trim();
             captureLatest(reader);
-            // Wait briefly for a frame if the display just launched an activity
             for (int i = 0; i < 12; i++) {
                 synchronized (FRAME_LOCK) {
                     if (latestBitmap != null) break;

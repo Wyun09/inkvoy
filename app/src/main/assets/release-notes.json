@@ -1,12 +1,10 @@
 {
-  "version": "1.3.7",
-  "versionCode": 67,
-  "title": "Inkvoy v1.3.7 — 工作区文件管理全面重构 + 真正无头虚拟副屏修复",
+  "version": "1.3.8",
+  "versionCode": 68,
+  "title": "Inkvoy v1.3.8 — 修复无头虚拟副屏 uid/packageName 校验与非公开显示权限",
   "highlights": [
-    "工作区文件管理全面重构：彻底移除原生 prompt/confirm 弹窗，改用陶瓷白内联输入与确认面板",
-    "文件区新增原生图片预览（含分辨率/体积）、Markdown 渲染/源码/编辑三态切换（支持离线公式与表格）、ZIP 目录预览与一键安全解压",
-    "文件区新增重命名、按名称/时间/大小排序、多选批量删除、一键复制路径/全文、编辑器页内查找与行数/未保存状态栏",
-    "按 Android 13 实机测试报告重写 virtual_display：通过 Shizuku app_process 守护进程创建真正无头 VirtualDisplay + ImageReader Surface，主屏无半透明小窗且不依赖 screencap -d",
-    "virtual_display launch 新增副屏 Task 存活校验（dumpsys activity activities），准确识别 ColorOS 等系统的副屏移除策略"
+    "修复 VirtualDisplayDaemon 在 Shizuku (uid 2000) 下因 getSystemContext() 返回 android 包名触发 SecurityException: packageName must match the calling uid 的问题，改用 com.android.shell 上下文并强制对齐 mOpPackageName",
+    "移除需要 CAPTURE_VIDEO_OUTPUT 权限的 VIRTUAL_DISPLAY_FLAG_PUBLIC，改用类似 scrcpy --new-display 的非公开虚拟屏标志位阶梯降级策略",
+    "保留 v1.3.7 全部重构后的陶瓷白文件区（内联面板、图片/Markdown/ZIP 预览、重命名/排序/多选/页内查找）与副屏 launch 存活校验"
   ]
 }
