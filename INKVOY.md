@@ -1,6 +1,6 @@
 # INKVOY.md — Inkvoy 项目指南
 
-> 当前版本：**1.3.6**（versionCode 66）· Android 8.0+（minSdk 26 / targetSdk 35）· arm64-v8a · GPL-3.0-only
+> 当前版本：**1.4.0**（versionCode 70）· Android 8.0+（minSdk 26 / targetSdk 35）· arm64-v8a · GPL-3.0-only
 
 Inkvoy 是运行在 Android 手机上的「本机直连」AI 工作台：Java WebView 壳 + 无框架 ESM 前端 + 本地 Loopback HTTP 桥，直接使用 `/system/bin/sh` 与手机工具链（无需 586 MB PRoot/Debian 镜像）。
 
@@ -53,7 +53,7 @@ npm ci                         # 安装依赖（esbuild / xterm / ajv / @modelco
 npm run build:assets           # 打包前端 → app/src/main/assets/
 node scripts/build-assets.mjs --debug   # 调试构建（不压缩 JS/CSS；打包 APK 前需重跑默认构建）
 npm test                       # Node 测试（64 个 *.test.mjs）
-node scripts/set-version.mjs 1.3.6 66   # 同步 version/versionCode（package.json、AndroidManifest.xml、pom）
+node scripts/set-version.mjs 1.4.0 70   # 同步 version/versionCode（package.json、AndroidManifest.xml、pom）
 node scripts/verify-version-sync.mjs    # 校验 version/versionCode 在 package.json、Manifest、hub.js、release-notes、README、CHANGELOG 中一致
 bash scripts/build-apk.sh      # 构建并签名 Lite APK（Linux/macOS/GitHub Actions/带 SDK 的 Android）
 ```
