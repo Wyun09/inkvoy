@@ -1,3 +1,12 @@
+## v1.3.7 (versionCode 67)
+- **工作区文件管理全面重构 (`js/ui/file-manager.js`)**：
+  - 彻底移除原生 `prompt()` / `confirm()`，替换为陶瓷白内联输入与确认面板。
+  - 新增原生图片预览、Markdown 渲染/源码/编辑三态切换（含离线公式与表格）、ZIP 压缩包目录预览与一键防路径穿越安全解压（`file.zip_list` / `file.unzip`）。
+  - 新增重命名、按名称/修改时间/大小排序、多选批量删除、一键复制路径/全文、代码页内查找与实时行数/未保存状态栏。
+- **Shizuku 无头虚拟副屏重写 (`VirtualDisplayDaemon.java` + `VirtualDisplayController.java`)**：
+  - 修复 Android 13+ 上 `screencap -d <logicalDisplayId>` 仅接受物理屏 ID 导致 0 字节失败的问题，改为 Shizuku `app_process` 守护进程驱动真正无头 `VirtualDisplay` + `ImageReader` Surface 直接取帧，主屏零悬浮小窗遮挡。
+  - `virtual_display launch` 新增启动后 500ms `dumpsys activity activities` 存活校验，捕获 ColorOS `onTaskRemoved` 不再误报成功。
+
 ## v1.3.6 (versionCode 66)
 - **多角色模型路由与 Key 池轮询**：新增快速/压缩模型、视觉/控屏模型与容灾备用模型路由；API Key 支持英文逗号分隔多 Key 轮询与 429 自动冷却。
 - **独立视觉控屏子代理 (`ui_subagent`)**：Phone-Use 多步截屏与操作在隔离上下文中执行，不再膨胀主会话上下文。

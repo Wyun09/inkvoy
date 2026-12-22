@@ -97,6 +97,8 @@ public final class StudioRuntime {
             case "file.mkdir":return files.mkdir(project,a.getString("path"));
             case "file.delete":return files.delete(project,a.getString("path"));
             case "file.rename":return files.rename(project,a.getString("from"),a.getString("to"));
+            case "file.zip_list":return zipList(files.resolve(project,a.getString("path")));
+            case "file.unzip":return unzipFile(project,a.getString("path"),a.optString("dest",""));
             case "command.cancel":{String id=a.getString("id");journal().cancel(id);AppControlService.cancel(id);Command c=commands.get(id);if(c!=null)c.cancel();managed.cancelStart(id);if(browserTool!=null)browserTool.cancel();return new JSONObject().put("cancelled",true);}
             case "process.list":return managed.list(project,a.optBoolean("logs"));
             case "process.status":return managed.status(project,a.getString("id"));
@@ -525,4 +527,70 @@ public final class StudioRuntime {
         res.put("body", sb.toString());
         return res;
     }
+
+    private JSONObject zipList(File zipFile)throws Exception{
+        if(!zipFile.isFile())throw new IOException("压缩包不存在");
+        JSONArray entries=new JSONArray();
+        long totalBytes=0L;
+        int count=0;
+        try(java.util.zip.ZipInputStream zin=new java.util.zip.ZipInputStream(new FileInputStream(zipFile))){
+            java.util.zip.ZipEntry ze;
+            while((ze=zin.getNextEntry())!=null){
+                count++;
+                if(count<=300){
+                    long sz=Math.max(0L,ze.getSize());
+                    totalBytes+=sz;
+                    entries.put(new JSONObject()
+                        .put("name",ze.getName())
+                        .put("directory",ze.isDirectory())
+                        .put("bytes",sz));
+                }
+                zin.closeEntry();
+            }
+        }
+        return new JSONObject().put("ok",true).put("count",count).put("totalBytes",totalBytes).put("entries",entries);
+    }
+    private JSONObject unzipFile(String project,String relPath,String destRel)throws Exception{
+        File zipFile=files.resolve(project,relPath);
+        if(!zipFile.isFile())throw new IOException("压缩包不存在");
+        String targetRel=destRel==null?"":destRel.trim();
+        if(targetRel.isEmpty()){
+            String base=relPath.replaceAll("(?i)\\.zip$","");
+            targetRel=base.equals(relPath)?(relPath+"_unzipped"):base;
+        }
+        File destDir=files.resolve(project,targetRel);
+        if(!destDir.isDirectory()&&!destDir.mkdirs())throw new IOException("无法创建解压目标目录");
+        String canonDest=destDir.getCanonicalPath()+File.separator;
+        int extracted=0;
+        long totalWritten=0L;
+        byte[] buf=new byte[8192];
+        try(java.util.zip.ZipInputStream zin=new java.util.zip.ZipInputStream(new FileInputStream(zipFile))){
+            java.util.zip.ZipEntry ze;
+            while((ze=zin.getNextEntry())!=null){
+                if(++extracted>600)throw new IOException("压缩包内文件数超过 600 上限");
+                File out=new File(destDir,ze.getName());
+                String canonOut=out.getCanonicalPath();
+                if(!canonOut.startsWith(canonDest)&&!canonOut.equals(destDir.getCanonicalPath())){
+                    throw new IOException("检测到非法路径穿越条目："+ze.getName());
+                }
+                if(ze.isDirectory()){
+                    out.mkdirs();
+                }else{
+                    File parent=out.getParentFile();
+                    if(parent!=null&&!parent.isDirectory())parent.mkdirs();
+                    try(FileOutputStream fos=new FileOutputStream(out)){
+                        int n;
+                        while((n=zin.read(buf))!=-1){
+                            totalWritten+=n;
+                            if(totalWritten>64L*1024L*1024L)throw new IOException("解压总大小超过 64 MB 限制");
+                            fos.write(buf,0,n);
+                        }
+                    }
+                }
+                zin.closeEntry();
+            }
+        }
+        return new JSONObject().put("ok",true).put("dest",targetRel).put("extracted",extracted).put("bytes",totalWritten);
+    }
+
 }

@@ -1,13 +1,12 @@
 {
-  "version": "1.3.6",
-  "versionCode": 66,
-  "title": "Inkvoy v1.3.6 — 多角色模型路由、独立视觉子代理、全局悬浮窗、V8 原生插件、无头虚拟屏与跨平台桌面宿主",
+  "version": "1.3.7",
+  "versionCode": 67,
+  "title": "Inkvoy v1.3.7 — 工作区文件管理全面重构 + 真正无头虚拟副屏修复",
   "highlights": [
-    "多角色模型路由（快速/压缩模型、视觉/控屏模型、容灾备用模型）与多 API Key 轮询池（429 自动 60s 冷却）",
-    "独立上下文视觉控屏子代理 (ui_subagent)，截屏与循环决策不污染主对话 Token",
-    "全局可拖动陶瓷白悬浮 HUD 与系统默认语音助手入口 (ACTION_ASSIST)，支持看屏指令、返回与急停",
-    "零依赖原生 V8 JS 插件与生命周期钩子引擎（tools + beforeTool/afterTool），设置页内置示例与管理面板",
-    "轻量自动化规则引擎（手动 / 定时周期 / 系统通知关键词触发 Agent 执行）",
-    "Shizuku 无头虚拟屏 (virtual_display) 与零依赖跨平台桌面宿主 (desktop/server.mjs)"
+    "工作区文件管理全面重构：彻底移除原生 prompt/confirm 弹窗，改用陶瓷白内联输入与确认面板",
+    "文件区新增原生图片预览（含分辨率/体积）、Markdown 渲染/源码/编辑三态切换（支持离线公式与表格）、ZIP 目录预览与一键安全解压",
+    "文件区新增重命名、按名称/时间/大小排序、多选批量删除、一键复制路径/全文、编辑器页内查找与行数/未保存状态栏",
+    "按 Android 13 实机测试报告重写 virtual_display：通过 Shizuku app_process 守护进程创建真正无头 VirtualDisplay + ImageReader Surface，主屏无半透明小窗且不依赖 screencap -d",
+    "virtual_display launch 新增副屏 Task 存活校验（dumpsys activity activities），准确识别 ColorOS 等系统的副屏移除策略"
   ]
 }

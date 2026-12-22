@@ -9,6 +9,7 @@ import { extractLinks, extractArtifacts, renderMarkdown } from '../js/ui/chat-vi
 import { parseKeyPool } from '../js/key-pool.js';
 import { createPluginRuntime } from '../js/plugin-runtime.js';
 import { createAutomationEngine } from '../js/automations.js';
+import { sortFileEntries } from '../js/ui/file-manager.js';
 
 test('stop() immediately unlocks chat during a hanging tool and allows sending a new message right away', async () => {
   let nativeCancelCalled = false;
@@ -275,4 +276,15 @@ test('createAutomationEngine saves, triggers manually, and matches notification 
   // Second tick should not re-trigger the same notification key
   await engine.tick();
   assert.equal(triggered.length, 2);
+});
+
+test('sortFileEntries keeps directories first and sorts by name, time, or size', () => {
+  const sample = [
+    { name: 'b.txt', directory: false, bytes: 200, modifiedAt: 1000 },
+    { name: 'src', directory: true, bytes: 0, modifiedAt: 500 },
+    { name: 'a.txt', directory: false, bytes: 500, modifiedAt: 2000 },
+  ];
+  assert.deepEqual(sortFileEntries(sample, 'name').map((x) => x.name), ['src', 'a.txt', 'b.txt']);
+  assert.deepEqual(sortFileEntries(sample, 'time').map((x) => x.name), ['src', 'a.txt', 'b.txt']);
+  assert.deepEqual(sortFileEntries(sample, 'size').map((x) => x.name), ['src', 'a.txt', 'b.txt']);
 });
